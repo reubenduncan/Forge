@@ -234,11 +234,30 @@ export class ForgeSound extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.generatedType = strt.getFieldByLabel('GeneratedType').getValue() as number;
-    this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
-    this.position.x = strt.getFieldByLabel('X').getValue() as number;
-    this.position.y = strt.getFieldByLabel('Y').getValue() as number;
-    this.position.z = strt.getFieldByLabel('Z').getValue() as number;
+    // Sounds store position as XPosition/YPosition/ZPosition in the game's GIT,
+    // but accept the X/Y/Z convention too. Read defensively so a missing field
+    // can't abort the whole module load.
+    const num = (labels: string[]): number | undefined => {
+      for(const label of labels){
+        if(strt.hasField(label)){
+          const field = strt.getFieldByLabel(label);
+          if(field) return field.getValue() as number;
+        }
+      }
+      return undefined;
+    };
+    if(strt.hasField('GeneratedType')){
+      this.generatedType = strt.getFieldByLabel('GeneratedType').getValue() as number;
+    }
+    if(strt.hasField('TemplateResRef')){
+      this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
+    }
+    const x = num(['XPosition', 'X']);
+    const y = num(['YPosition', 'Y']);
+    const z = num(['ZPosition', 'Z']);
+    if(x !== undefined) this.position.x = x;
+    if(y !== undefined) this.position.y = y;
+    if(z !== undefined) this.position.z = z;
   }
 
 }

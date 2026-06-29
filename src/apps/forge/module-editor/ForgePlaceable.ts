@@ -430,11 +430,29 @@ export class ForgePlaceable extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.rotation.z = strt.getFieldByLabel('Bearing').getValue() as number;
-    this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
-    this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
-    this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
-    this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
+    // Placeables store position as X/Y/Z + Bearing in the game's GIT, but accept
+    // the XPosition/XOrientation convention too. Read defensively so a missing
+    // field can't abort the whole module load.
+    const num = (labels: string[]): number | undefined => {
+      for(const label of labels){
+        if(strt.hasField(label)){
+          const field = strt.getFieldByLabel(label);
+          if(field) return field.getValue() as number;
+        }
+      }
+      return undefined;
+    };
+    const bearing = num(['Bearing', 'XOrientation']);
+    if(bearing !== undefined) this.rotation.z = bearing;
+    if(strt.hasField('TemplateResRef')){
+      this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
+    }
+    const x = num(['X', 'XPosition']);
+    const y = num(['Y', 'YPosition']);
+    const z = num(['Z', 'ZPosition']);
+    if(x !== undefined) this.position.x = x;
+    if(y !== undefined) this.position.y = y;
+    if(z !== undefined) this.position.z = z;
   }
 
 }

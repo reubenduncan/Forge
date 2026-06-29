@@ -208,10 +208,26 @@ export class ForgeEncounter extends ForgeGameObject {
       this.bufferGeometry = new THREE.BufferGeometry();
     }
     const vertices = this.vertices.slice();
-    const holes: THREE.Vector2[][] = [];
-    const triangles = THREE.ShapeUtils.triangulateShape ( vertices, holes );
-    this.bufferGeometry.setIndex(triangles.flat());
-    this.bufferGeometry.setAttribute( 'position', new THREE.Float32BufferAttribute( vertices.map( (v: THREE.Vector3) => v.toArray() ).flat(), 3 ) );
+    const positions = vertices.map( (v: THREE.Vector3) => v.toArray() ).flat();
+
+    // A polygon needs at least 3 points to triangulate. Anything less yields an
+    // empty (non-drawing) geometry rather than a mismatched index buffer.
+    let index: number[] = [];
+    if(vertices.length >= 3){
+      // ShapeUtils.triangulateShape expects 2D contour points; the encounter
+      // plane lives in XY. It returns triangles as indices into the contour.
+      const contour = vertices.map((v: THREE.Vector3) => new THREE.Vector2(v.x, v.y));
+      const triangles = THREE.ShapeUtils.triangulateShape( contour, [] );
+      const flat = triangles.flat();
+      // Guard against any out-of-range index so glDrawElements can't overrun the
+      // vertex buffer (GL_INVALID_OPERATION: "Vertex buffer is not big enough").
+      if(flat.every((i: number) => i >= 0 && i < vertices.length)){
+        index = flat;
+      }
+    }
+
+    this.bufferGeometry.setIndex(index);
+    this.bufferGeometry.setAttribute( 'position', new THREE.Float32BufferAttribute( positions, 3 ) );
     this.bufferGeometry.computeVertexNormals();
     this.bufferGeometry.computeBoundingSphere();
   }

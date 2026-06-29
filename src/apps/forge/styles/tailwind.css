@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Forge editor theme — dark by default (Unity/Unreal-style).
+ * shadcn HSL tokens live on :root so the look is consistent without needing the
+ * `dark` class, plus editor-specific panel surfaces.
+ */
+:root {
+  --background: 0 0% 11%;          /* #1c1c1c app background */
+  --foreground: 0 0% 88%;
+
+  --card: 0 0% 14%;
+  --card-foreground: 0 0% 88%;
+
+  --popover: 0 0% 13%;
+  --popover-foreground: 0 0% 90%;
+
+  --primary: 203 70% 45%;          /* KotOR blue accent */
+  --primary-foreground: 0 0% 98%;
+
+  --secondary: 0 0% 18%;
+  --secondary-foreground: 0 0% 90%;
+
+  --muted: 0 0% 18%;
+  --muted-foreground: 0 0% 60%;
+
+  --accent: 0 0% 22%;
+  --accent-foreground: 0 0% 95%;
+
+  --destructive: 0 70% 45%;
+  --destructive-foreground: 0 0% 98%;
+
+  --border: 0 0% 24%;
+  --input: 0 0% 24%;
+  --ring: 203 70% 45%;
+
+  /* Editor surfaces */
+  --panel: 0 0% 13%;
+  --panel-foreground: 0 0% 85%;
+
+  --radius: 0.4rem;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+
+/* Thin, dark scrollbars to match the editor chrome */
+.forge-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.forge-scroll::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 6px;
+}
+.forge-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

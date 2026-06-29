@@ -5,6 +5,7 @@ import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import 'bootstrap';
 import "@/apps/forge/app.scss";
+import "@/apps/forge/styles/tailwind.css";
 import { AppProvider, useApp } from "@/apps/forge/context/AppContext";
 import * as KotOR from "@/apps/forge/KotOR";
 import { App } from "@/apps/forge/App";
@@ -65,6 +66,7 @@ const loadReactApplication = () => {
   }));
 
   document.body.classList.add(KotOR.ApplicationProfile.GameKey);
+  document.documentElement.classList.add('dark');
   loadReactApplication();
 })();
 

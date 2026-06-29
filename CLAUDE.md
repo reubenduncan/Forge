@@ -142,6 +142,17 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   `#tabManager.hideAll`) — drive `controller.ui3DRenderer.enabled` + `.render()` directly.
   Verified in Chrome preview: viewport renders grid + orbit + axis gizmo, tools toggle.
 
+- **Phase 7 (feat/forge-playtest):** in-process play-test. `scene/playController.ts` mounts
+  the real `GameState` engine into the center-pane play viewport and loads the open module,
+  mirroring the game app's `AppState.beginGame` (GameInitializer.Init once → GUIListBox/
+  OdysseyWalkMesh init → `GameState.setDOMElement` → `GameState.Init` → `Start` →
+  `LoadModule(name)`). Stop sets `EngineState.PAUSED` and detaches the engine canvas. SceneView
+  swaps the editor viewport ↔ play viewport on `playMode`, pausing the editor renderer during
+  play. **Webpack:** added `'@/apps/game/KotOR': 'KotOR'` to Forge externals so importing
+  `GameInitializer` (which imports `@/apps/game/KotOR`) reuses the global engine instead of
+  inlining a second copy. The engine launch needs real game files (skipped in `?ui=preview`,
+  which shows a notice); play/stop toggle + viewport swap + PLAYING badge verified in preview.
+
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
 breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the

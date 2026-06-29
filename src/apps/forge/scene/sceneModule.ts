@@ -12,31 +12,60 @@ import { ModuleSession } from "@/apps/forge/module/ModuleSession";
  * GFFs from the session instead of a Project. Only runs when real GFFs are
  * present (i.e. not preview / not yet loaded). Returns true if a module was built.
  */
-/** Reads LYT/VIS from the module archive and sets them on the area pre-load. */
+/**
+ * Reads the area LYT (room layout) and VIS (room visibility) and sets them on
+ * the area before load. Tries the module's own archive first (so module
+ * overrides win), then falls back to the global ResourceLoader (BIFs + loaded
+ * archives) by area resref — the same source the engine's ModuleArea uses.
+ */
 async function injectAreaLayoutAndVis(area: any, archive: any): Promise<void> {
-  if (!archive) return;
   const RT = (KotOR as any).ResourceTypes;
-  const firstOfType = (resType: number) =>
-    (archive.resources || []).find((r: any) => r.resType === resType);
+  const areaName: string = (() => {
+    try {
+      return area?.name?.getValue?.() || "";
+    } catch {
+      return "";
+    }
+  })();
+
+  const fromArchive = async (resType: number): Promise<Uint8Array | undefined> => {
+    if (!archive) return undefined;
+    const res = (archive.resources || []).find((r: any) => r.resType === resType);
+    if (!res) return undefined;
+    try {
+      return await archive.getResourceBuffer(res);
+    } catch {
+      return undefined;
+    }
+  };
+
+  const fromResourceLoader = async (resType: number): Promise<Uint8Array | undefined> => {
+    if (!areaName) return undefined;
+    try {
+      const buf = await (KotOR as any).ResourceLoader.loadResource(resType, areaName);
+      return buf && buf.length ? buf : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   try {
-    const lytRes = firstOfType(RT.lyt);
-    if (lytRes) {
-      const buf = await archive.getResourceBuffer(lytRes);
-      area.layout = new (KotOR as any).LYTObject(buf);
-    }
+    const lytBuf = (await fromArchive(RT.lyt)) || (await fromResourceLoader(RT.lyt));
+    if (lytBuf) area.layout = new (KotOR as any).LYTObject(lytBuf);
+    else console.warn(`injectAreaLayoutAndVis: no LYT found for "${areaName}"`);
   } catch (e) {
     console.warn("injectAreaLayoutAndVis: failed to read LYT", e);
   }
 
   try {
-    const visRes = firstOfType(RT.vis);
-    if (visRes) {
-      const buf = await archive.getResourceBuffer(visRes);
-      const vis = new (KotOR as any).VISObject(buf);
+    const visBuf = (await fromArchive(RT.vis)) || (await fromResourceLoader(RT.vis));
+    if (visBuf) {
+      const vis = new (KotOR as any).VISObject(visBuf);
       vis.read();
       vis.attachArea(area);
       area.visObject = vis;
+    } else {
+      console.warn(`injectAreaLayoutAndVis: no VIS found for "${areaName}"`);
     }
   } catch (e) {
     console.warn("injectAreaLayoutAndVis: failed to read VIS", e);

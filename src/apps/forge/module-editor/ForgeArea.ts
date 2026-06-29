@@ -456,15 +456,9 @@ export class ForgeArea extends ForgeGameObject{
     // }
 
     try{
-      // LYT may have been injected from the module archive (Forge-first flow);
-      // only fall back to the legacy project filesystem if it wasn't.
-      if(!this.layout){
-        const lytBuffer = await ProjectFileSystem.readFile(`${this.name.getValue()}.lyt`);
-        if(lytBuffer){
-          this.layout = new KotOR.LYTObject(lytBuffer);
-        }
-      }
-
+      // LYT is injected from the module archive / resource loader by the
+      // Forge-first scene builder. Projects are scrapped, so there is no
+      // ProjectFileSystem fallback here (it would throw with no project).
       if(this.layout){
         //Resort the rooms based on the LYT file because it matches the walkmesh transition index numbers
         let sortedRooms: ForgeRoom[] = [];
@@ -497,16 +491,7 @@ export class ForgeArea extends ForgeGameObject{
         // }
       }
 
-      // VIS may have been injected from the module archive; otherwise fall back.
-      if(!this.visObject){
-        const visBuffer = await ProjectFileSystem.readFile(`${this.name.getValue()}.vis`);
-        if(visBuffer){
-          this.visObject = new KotOR.VISObject(visBuffer);
-          this.visObject.read();
-          this.visObject.attachArea(this as any);
-        }
-      }
-
+      // VIS is injected by the scene builder; missing VIS is defaulted below.
       console.log('lyt', this.layout);
       console.log('vis', this.visObject);
     }catch(e){

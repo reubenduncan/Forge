@@ -6,7 +6,7 @@ module.exports = {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
   transform: {
-    "^.+.ts?$": ["ts-jest", {}],
+    "^.+.ts?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }],
   },
   testMatch: ['**/*.test.ts'],
   coverageDirectory: './coverage',

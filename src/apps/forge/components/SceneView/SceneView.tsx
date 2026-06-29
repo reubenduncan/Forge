@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Play,
   Square,
@@ -25,6 +25,7 @@ import {
 } from "@/apps/forge/states/tabs/TabModuleEditorState";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { buildSceneModule } from "@/apps/forge/scene/sceneModule";
+import { startPlay, stopPlay } from "@/apps/forge/scene/playController";
 import { isPreviewMode } from "@/apps/forge/fs/provider";
 
 const TOOLS: {
@@ -50,6 +51,9 @@ export const SceneView: React.FC = () => {
     controller.controlMode
   );
   const [building, setBuilding] = useState(false);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const playViewportRef = useRef<HTMLDivElement>(null);
+  const preview = isPreviewMode();
 
   // Enable the render loop while mounted. We drive the renderer directly rather
   // than controller.show()/hide() because those assume a tab-manager parent.
@@ -93,9 +97,30 @@ export const SceneView: React.FC = () => {
     return () => controller.removeEventListener("onSelectionChanged", onSel);
   }, [controller]);
 
+  // Enter/exit play-test. Mounts the real engine into the play viewport and
+  // pauses the editor renderer while playing (skipped in preview).
+  useEffect(() => {
+    if (playMode) {
+      controller.ui3DRenderer.enabled = false;
+      if (preview || !openModule) return;
+      const container = playViewportRef.current;
+      if (!container) return;
+      setPlayError(null);
+      startPlay(container, openModule.name).catch((e) => {
+        console.error("SceneView: startPlay failed", e);
+        setPlayError("Failed to start play-test (see console).");
+      });
+    } else {
+      if (!preview) stopPlay();
+      controller.ui3DRenderer.enabled = true;
+      controller.ui3DRenderer.render();
+      setTimeout(() => dispatchEvent(new Event("resize")), 50);
+    }
+  }, [playMode, openModule?.path, preview, controller]);
+
   // Build the module scene when a real module is loaded.
   useEffect(() => {
-    if (!openModule || isPreviewMode()) return;
+    if (!openModule || preview) return;
     let cancelled = false;
     setBuilding(true);
     // Give the module loader a tick to populate ModuleSession.
@@ -195,12 +220,22 @@ export const SceneView: React.FC = () => {
         )}
       </div>
 
-      {/* Play-test mount target (engine attaches here in Phase 7) */}
+      {/* Play-test mount target: the engine canvas is attached here. */}
       {playMode && (
-        <div id="forge-play-viewport" className="relative min-h-0 flex-1">
-          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            Engine viewport mounts here (Phase 7).
-          </div>
+        <div
+          id="forge-play-viewport"
+          ref={playViewportRef}
+          className="relative min-h-0 flex-1 bg-black"
+        >
+          {(preview || playError) && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="rounded-md bg-black/50 px-3 py-1.5 text-center text-xs text-muted-foreground">
+                {playError
+                  ? playError
+                  : "Play-test runs the real engine — available with game files loaded (not in UI preview)."}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

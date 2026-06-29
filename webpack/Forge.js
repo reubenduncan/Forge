@@ -78,6 +78,7 @@ module.exports = (name, color) => ({
     fs: 'window.fs',
     three: 'THREE',
     '@/apps/forge/KotOR': 'KotOR',
+    '@/apps/game/KotOR': 'KotOR',
     '@/KotOR': 'KotOR',
   },
   output: {

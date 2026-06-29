@@ -5,6 +5,24 @@ const MiniCssExtractPlugin = require("mini-css-extract-plugin");
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
 const { ROOT, isProd, cssRule, scssRule, assetRules, commonStats, commonResolve, makeDefinePlugin, makeWebpackBar, makeHmrPlugins, makeDevOutput, makeReactEsbuildOptions } = require('./common');
 
+// Forge-only CSS rule: identical to the shared cssRule but with postcss-loader
+// appended so Tailwind/autoprefixer run. Keeping this local to Forge.js means
+// Tailwind stays scoped to the Forge bundle; other bundles use the plain cssRule.
+const forgeCssRule = {
+  test: /\.css$/i,
+  use: [
+    isProd ? MiniCssExtractPlugin.loader : 'style-loader',
+    {
+      loader: 'css-loader',
+      options: { sourceMap: !isProd },
+    },
+    {
+      loader: 'postcss-loader',
+      options: { sourceMap: !isProd },
+    },
+  ],
+};
+
 module.exports = (name, color) => ({
   mode: isProd ? 'production' : 'development',
   entry: {
@@ -27,7 +45,7 @@ module.exports = (name, color) => ({
         }),
         exclude: /node_modules/,
       },
-      cssRule,
+      forgeCssRule,
       scssRule,
       ...assetRules
     ],
@@ -60,6 +78,7 @@ module.exports = (name, color) => ({
     fs: 'window.fs',
     three: 'THREE',
     '@/apps/forge/KotOR': 'KotOR',
+    '@/apps/game/KotOR': 'KotOR',
     '@/KotOR': 'KotOR',
   },
   output: {

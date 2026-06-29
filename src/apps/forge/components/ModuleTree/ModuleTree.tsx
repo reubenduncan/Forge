@@ -1,0 +1,187 @@
+import React, { useEffect, useState } from "react";
+import {
+  ChevronRight,
+  ChevronDown,
+  Loader2,
+  Layers,
+  Box,
+  User,
+  DoorClosed,
+  Package,
+  Square,
+  Swords,
+  MapPin,
+  Volume2,
+  ShoppingCart,
+  Camera,
+} from "lucide-react";
+import { cn } from "@/apps/forge/ui/lib/utils";
+import { useForgeStore } from "@/apps/forge/store/forgeStore";
+import {
+  ComponentType,
+  ComponentGroup,
+  ModuleData,
+  groupComponents,
+} from "@/apps/forge/module/moduleTypes";
+import { getModuleLoader } from "@/apps/forge/module/loader";
+
+const ROW =
+  "flex items-center gap-1 h-6 px-1 text-xs cursor-pointer select-none rounded-sm hover:bg-accent/60";
+
+const TYPE_ICON: Record<ComponentType, React.FC<{ className?: string }>> = {
+  room: Box,
+  creature: User,
+  door: DoorClosed,
+  placeable: Package,
+  trigger: Square,
+  encounter: Swords,
+  waypoint: MapPin,
+  sound: Volume2,
+  store: ShoppingCart,
+  camera: Camera,
+};
+
+const GroupNode: React.FC<{ group: ComponentGroup }> = ({ group }) => {
+  const [open, setOpen] = useState(false);
+  const selection = useForgeStore((s) => s.selection);
+  const setSelection = useForgeStore((s) => s.setSelection);
+  const Icon = TYPE_ICON[group.type];
+
+  return (
+    <>
+      <div
+        className={cn(ROW, "font-medium")}
+        style={{ paddingLeft: 20 }}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? (
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <span className="truncate">{group.label}</span>
+        <span className="ml-1 text-[10px] text-muted-foreground">
+          {group.items.length}
+        </span>
+      </div>
+      {open &&
+        group.items.map((item) => {
+          const selected = selection?.id === item.id;
+          return (
+            <div
+              key={item.id}
+              className={cn(ROW, selected && "bg-accent text-accent-foreground")}
+              style={{ paddingLeft: 44 }}
+              title={item.resref || item.tag || item.label}
+              onClick={() =>
+                setSelection({
+                  kind: group.selectionKind,
+                  id: item.id,
+                  label: item.label,
+                  data: { type: item.type, index: item.index },
+                })
+              }
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+              <span className="truncate">{item.label}</span>
+            </div>
+          );
+        })}
+    </>
+  );
+};
+
+/** Module component tree: top-level module entry + groups by template type. */
+export const ModuleTree: React.FC = () => {
+  const openModule = useForgeStore((s) => s.openModule);
+  const selection = useForgeStore((s) => s.selection);
+  const setSelection = useForgeStore((s) => s.setSelection);
+  const setModuleData = useForgeStore((s) => s.setModuleData);
+
+  const [data, setData] = useState<ModuleData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openModule) {
+      setData(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    getModuleLoader()
+      .load(openModule.path, openModule.name, openModule.container)
+      .then((result) => {
+        if (!cancelled) {
+          setData(result);
+          setModuleData(result);
+        }
+      })
+      .catch((e) => {
+        console.error("ModuleTree: failed to load module", e);
+        if (!cancelled) setError("Failed to load module.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openModule?.path]);
+
+  if (!openModule) {
+    return (
+      <div className="p-3 text-xs text-muted-foreground">
+        Open a .mod or .rim from the file tree to load a module.
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading module components…
+      </div>
+    );
+  }
+
+  if (error) {
+    return <div className="p-3 text-xs text-destructive">{error}</div>;
+  }
+
+  if (!data) return null;
+
+  const groups = groupComponents(data.components);
+  const moduleSelected = selection?.kind === "module" && selection?.id === `module:${data.name}`;
+
+  return (
+    <div className="py-1">
+      {/* Top-level module entry */}
+      <div
+        className={cn(ROW, "font-semibold", moduleSelected && "bg-accent text-accent-foreground")}
+        style={{ paddingLeft: 8 }}
+        onClick={() =>
+          setSelection({
+            kind: "module",
+            id: `module:${data.name}`,
+            label: data.name,
+            data: { ifoResref: data.ifoResref, areResref: data.areResref, gitResref: data.gitResref },
+          })
+        }
+      >
+        <Layers className="h-3.5 w-3.5 shrink-0 text-primary" />
+        <span className="truncate">{data.name}</span>
+      </div>
+
+      {groups.length === 0 ? (
+        <div className="px-3 py-2 text-[11px] text-muted-foreground">
+          No components found in this module.
+        </div>
+      ) : (
+        groups.map((g) => <GroupNode key={g.type} group={g} />)
+      )}
+    </div>
+  );
+};

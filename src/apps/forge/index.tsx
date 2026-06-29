@@ -3,8 +3,11 @@ import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { TXILanguageService } from "@/apps/forge/states/TXILanguageService";
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
-import 'bootstrap';
+// NOTE: bootstrap JS removed (new shell uses no bootstrap JS components).
+// Legacy bootstrap CSS still ships via app.scss for the not-yet-ported grant
+// modal / mini-player; both are removed in Phase 8 cleanup.
 import "@/apps/forge/app.scss";
+import "@/apps/forge/styles/tailwind.css";
 import { AppProvider, useApp } from "@/apps/forge/context/AppContext";
 import * as KotOR from "@/apps/forge/KotOR";
 import { App } from "@/apps/forge/App";
@@ -65,6 +68,7 @@ const loadReactApplication = () => {
   }));
 
   document.body.classList.add(KotOR.ApplicationProfile.GameKey);
+  document.documentElement.classList.add('dark');
   loadReactApplication();
 })();
 

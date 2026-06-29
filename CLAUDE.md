@@ -194,6 +194,16 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   nulls). If other `Forge*.setGITInstance` hit null fields on real modules, harden them the
   same way (mirror the engine's `hasField` guards).
 
+- **fix (fix/forge-area-lyt-vis):** real-module load crashed in `ForgeArea.loadRooms`
+  (`this.visObject` undefined → `.getRoom`). `ForgeArea` sourced LYT/VIS from the scrapped
+  `ProjectFileSystem`, which returns nothing in the Forge-first flow. Fix: `scene/sceneModule`
+  injects `LYTObject`/`VISObject` read from the module's own archive (`ModuleSession.payload.
+  archive`, resTypes `lyt`=3000/`vis`=3001) onto the area before load; `ForgeArea.load` now only
+  falls back to ProjectFileSystem when not pre-injected, runs the LYT room-sort whenever a
+  layout is present, and always defaults `visObject` to an empty `VISObject` (matches the
+  engine). **Reminder:** legacy `ForgeArea`/`Forge*` still reference `ProjectFileSystem`;
+  module-archive sourcing is the pattern to extend when more project-FS reads surface.
+
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
 breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the

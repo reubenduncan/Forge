@@ -456,10 +456,16 @@ export class ForgeArea extends ForgeGameObject{
     // }
 
     try{
-      const lyt = await ProjectFileSystem.readFile(`${this.name.getValue()}.lyt`);
-      if(lyt){
-        this.layout = new KotOR.LYTObject(lyt);
+      // LYT may have been injected from the module archive (Forge-first flow);
+      // only fall back to the legacy project filesystem if it wasn't.
+      if(!this.layout){
+        const lytBuffer = await ProjectFileSystem.readFile(`${this.name.getValue()}.lyt`);
+        if(lytBuffer){
+          this.layout = new KotOR.LYTObject(lytBuffer);
+        }
+      }
 
+      if(this.layout){
         //Resort the rooms based on the LYT file because it matches the walkmesh transition index numbers
         let sortedRooms: ForgeRoom[] = [];
         for(let i = 0; i < this.layout.rooms.length; i++){
@@ -491,17 +497,26 @@ export class ForgeArea extends ForgeGameObject{
         // }
       }
 
-      const vis = await ProjectFileSystem.readFile(`${this.name.getValue()}.vis`);
-      if(vis){
-        this.visObject = new KotOR.VISObject(vis);
-        this.visObject.read();
-        this.visObject.attachArea(this as any);
+      // VIS may have been injected from the module archive; otherwise fall back.
+      if(!this.visObject){
+        const visBuffer = await ProjectFileSystem.readFile(`${this.name.getValue()}.vis`);
+        if(visBuffer){
+          this.visObject = new KotOR.VISObject(visBuffer);
+          this.visObject.read();
+          this.visObject.attachArea(this as any);
+        }
       }
 
       console.log('lyt', this.layout);
       console.log('vis', this.visObject);
     }catch(e){
       console.error(e);
+    }
+
+    // Always have a VIS object so the room-visibility linking pass can't
+    // dereference `undefined` (matches the engine's ModuleArea behaviour).
+    if(!this.visObject){
+      this.visObject = new KotOR.VISObject();
     }
 
     // await this.loadVis();

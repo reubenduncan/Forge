@@ -12,6 +12,37 @@ import { ModuleSession } from "@/apps/forge/module/ModuleSession";
  * GFFs from the session instead of a Project. Only runs when real GFFs are
  * present (i.e. not preview / not yet loaded). Returns true if a module was built.
  */
+/** Reads LYT/VIS from the module archive and sets them on the area pre-load. */
+async function injectAreaLayoutAndVis(area: any, archive: any): Promise<void> {
+  if (!archive) return;
+  const RT = (KotOR as any).ResourceTypes;
+  const firstOfType = (resType: number) =>
+    (archive.resources || []).find((r: any) => r.resType === resType);
+
+  try {
+    const lytRes = firstOfType(RT.lyt);
+    if (lytRes) {
+      const buf = await archive.getResourceBuffer(lytRes);
+      area.layout = new (KotOR as any).LYTObject(buf);
+    }
+  } catch (e) {
+    console.warn("injectAreaLayoutAndVis: failed to read LYT", e);
+  }
+
+  try {
+    const visRes = firstOfType(RT.vis);
+    if (visRes) {
+      const buf = await archive.getResourceBuffer(visRes);
+      const vis = new (KotOR as any).VISObject(buf);
+      vis.read();
+      vis.attachArea(area);
+      area.visObject = vis;
+    }
+  } catch (e) {
+    console.warn("injectAreaLayoutAndVis: failed to read VIS", e);
+  }
+}
+
 export async function buildSceneModule(
   controller: TabModuleEditorState
 ): Promise<boolean> {
@@ -34,6 +65,11 @@ export async function buildSceneModule(
     module.area = new ForgeArea(git as KotOR.GFFObject, are as KotOR.GFFObject);
     module.area.module = module;
     module.areas = [module.area];
+
+    // Inject LYT (room layout/positions) and VIS (room visibility) from the
+    // module's own archive. The legacy ForgeArea sourced these from the scrapped
+    // ProjectFileSystem; in the Forge-first flow they live in the loaded ERF/RIM.
+    await injectAreaLayoutAndVis(module.area, payload?.archive);
 
     // Link to the renderer and load the area geometry/objects into the scene.
     module.setContext(controller.ui3DRenderer);

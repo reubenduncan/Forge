@@ -1,0 +1,73 @@
+# CLAUDE.md — KotOR.js
+
+Working notes for the KotOR.js engine + **Forge** modding suite. Keep this file current:
+record non-obvious findings, time-savers, and a change log as work progresses.
+
+## What this repo is
+- TypeScript reimplementation of BioWare's Odyssey engine (KotOR I + TSL / KotOR II).
+- Renderer: three.js. Desktop packaging: Electron. Also runs in Chrome (browser).
+- Ships several apps as separate webpack bundles (see Bundles).
+- **Forge** is the in-repo modding suite. An active refactor is making it first-class
+  (Unity/Unreal-style shadcn UI). See `/Users/reuben/.claude/plans/binary-petting-eclipse.md`
+  for the full plan.
+
+## Build / run commands
+- `npm install` — install deps (node_modules is NOT committed; install before anything).
+- `npm run webpack:dev` — one-off dev build of all bundles → `dist/`.
+- `npm run dev` — webpack-dev-server (browser dev, HMR). Use this + Chrome to test Forge.
+- `npm run webpack:prod` — production build.
+- `npm start` — compile Electron main (`tsconfig.electron.json`) + launch Electron.
+- `npm test` — Jest (ts-jest, node env). Test files: `**/*.test.ts` (colocated next to source).
+
+## Bundles (webpack.config.js → webpack/*.js)
+| Bundle    | Config              | Entry                          | Output        |
+|-----------|---------------------|--------------------------------|---------------|
+| KotOR lib | webpack/KotOR.js    | src/KotOR.ts                   | dist/ (global `KotOR`) |
+| Launcher  | webpack/Launcher.js | src/apps/launcher/index.tsx    | dist/launcher |
+| Game      | webpack/Game.js     | src/apps/game/index.tsx        | dist/game     |
+| Forge     | webpack/Forge.js    | src/apps/forge/index.tsx       | dist/forge    |
+| Debugger  | webpack/Debugger.js | src/apps/debugger/index.tsx    | dist/debugger |
+
+- All bundles compile via **esbuild-loader**. Forge uses `tsconfig.forge.json`.
+- Forge externals map `@/KotOR` / `@/apps/forge/KotOR` → the global `KotOR` bundle, plus
+  `three` → `THREE` and `fs` → `window.fs`. The engine is loaded as a separate global script.
+
+## Engine essentials
+- `src/GameState.ts` — central engine singleton (static). Key methods:
+  - `GameState.setDOMElement(el)` then `GameState.Init()` → creates renderer/canvas, appends
+    to `el`. `GameState.LoadModule(name, waypoint?, …)` (≈ line 962) loads a module by resref.
+    This is the play-test entry point used by Forge.
+- `KotOR.ApplicationProfile` — holds game dir (`.directory` for Electron, `.directoryHandle`
+  for browser) and `.GameKey` (KOTOR vs TSL). `KotOR.ConfigClient` persists config.
+- Game key differs per game (KOTOR vs TSL) — many systems branch on it.
+
+## Forge architecture (current, pre-refactor)
+- Entry `src/apps/forge/index.tsx` → `App.tsx` → `ForgeState` (static singleton manager).
+- Init: `ForgeState.VerifyGameDirectory` → `InitializeApp` → `ForgeInitializer.Init` →
+  `TabResourceExplorerState.GenerateResourceList`.
+- UI (being replaced): bootstrap/react-bootstrap + SCSS, custom `EditorTabManager` +
+  `LayoutContainer` split panes, ~30 editor tabs under `states/tabs/Tab*State.tsx` +
+  `components/tabs/tab-*`. A `Project`-based workflow (being scrapped).
+- 3D/module editor (REUSE): `UI3DRenderer.tsx`, `module-editor/Forge*.ts`
+  (Area/Module/Room/Creature/Door/Placeable/Trigger/Waypoint/Sound/Store/Encounter/Camera),
+  `TabModuleEditorState.tsx` (selection raycast, transform tools, ghost placement, vertex helpers).
+- Filesystem: dual browser/Electron paths. See `ForgeFileSystem.ts`, `GameFileSystem`,
+  `helpers/PathParse.ts`, `FileTypeManager.ts`, and the drag/drop handlers in `App.tsx`.
+
+## Refactor target (Forge-first)
+Three-pane shadcn shell: **left** = game-directory file tree + module-component tree (grouped
+by template type + top-level module entry); **center** = 3D scene with a **Play** button that
+mounts `GameState` in-process to play-test the loaded module; **right** = Inspector for the
+selected object (models, textures, UT* templates, module GFF `.ifo`/`.are`/`.git`). A module is
+opened by selecting a `.mod`/`.rim` from the file tree (no more Project workflow). Tailwind +
+shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
+
+## Environment gotchas
+- This repo lives on a non-HFS volume → macOS sprays **AppleDouble `._*` files** everywhere,
+  including inside `.git/`, which causes `non-monotonic index` git errors. Clean with
+  `find . -name '._*' -type f -delete`. `._*` and `.DS_Store` are now in `.gitignore`.
+- `node_modules` is not present on a fresh checkout — run `npm install` first.
+
+## Change log
+- **Phase 0 (chore/repo-hygiene):** removed 1761 AppleDouble `._*` files (fixed git errors);
+  added `._*` + `.DS_Store` to `.gitignore`; created this CLAUDE.md; stood up Jest harness.

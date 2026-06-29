@@ -71,3 +71,19 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
 ## Change log
 - **Phase 0 (chore/repo-hygiene):** removed 1761 AppleDouble `._*` files (fixed git errors);
   added `._*` + `.DS_Store` to `.gitignore`; created this CLAUDE.md; stood up Jest harness.
+- **Phase 1 (feat/forge-tailwind-shadcn):** added Tailwind v3 + shadcn foundation, scoped to
+  the Forge bundle. `tailwind.config.js` content globs limited to `src/apps/forge/**`;
+  `postcss.config.js` (tailwind+autoprefixer) only runs via a Forge-local `forgeCssRule` in
+  `webpack/Forge.js` (other bundles use the plain shared `cssRule`, so Tailwind cannot leak).
+  Theme tokens in `src/apps/forge/styles/tailwind.css` (dark editor theme on `:root`).
+  shadcn components live in `src/apps/forge/ui/` (`cn` in `ui/lib/utils.ts`); created button,
+  resizable, separator, scroll-area, tooltip, dialog, input, label, dropdown-menu, menubar.
+  Verified: Tailwind utilities/vars present in `dist/forge/forge.js`, absent from `dist/game/`.
+
+### shadcn usage notes
+- Import path: `@/apps/forge/ui/<component>`; `cn` from `@/apps/forge/ui/lib/utils`.
+- To add a new shadcn component, hand-create the file under `src/apps/forge/ui/` (do NOT run
+  the shadcn CLI — this project has no components.json / standard alias setup). Install the
+  matching `@radix-ui/react-*` dep first.
+- Tailwind only processes `.css` in the Forge bundle. Utilities used in `.tsx` are picked up
+  via the content globs; no need to touch other bundles.

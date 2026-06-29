@@ -126,6 +126,20 @@ export const Inspector: React.FC = () => {
     );
   }
 
+  // --- Scene object selected directly in the 3D viewport ---
+  if ((selection.data as any)?.scene) {
+    const { type } = selection.data as { type?: string };
+    return (
+      <div className="h-full overflow-auto forge-scroll">
+        <Header icon={<Box className="h-4 w-4" />} title={selection.label || "Scene object"} subtitle={type || "object"} />
+        <Section title="Scene Object">
+          <Prop label="Kind" value={type} />
+          <Prop label="Label" value={selection.label} />
+        </Section>
+      </div>
+    );
+  }
+
   // --- File resource selection (from the file tree) ---
   const entry = selection.data as any;
   const ext = entry?.ext as string | undefined;

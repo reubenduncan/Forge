@@ -21,6 +21,45 @@ export class ModuleSession {
     this.payload = payload;
   }
 
+  /** GIT list labels per component type (duck-typed; no engine import here). */
+  private static GIT_LABELS: Record<string, string> = {
+    creature: "Creature List",
+    door: "Door List",
+    placeable: "Placeable List",
+    trigger: "TriggerList",
+    encounter: "Encounter List",
+    waypoint: "WaypointList",
+    sound: "SoundList",
+    store: "StoreList",
+    camera: "CameraList",
+  };
+
+  /** Returns the engine GFFObject for a module-level resource, if loaded. */
+  getModuleGFF(kind: "ifo" | "are" | "git"): any | undefined {
+    return this.payload?.[kind];
+  }
+
+  /**
+   * Returns the live GFFStruct for a selected component (rooms come from the
+   * ARE 'Rooms' list, everything else from the matching GIT list). Returns
+   * undefined in preview / when GFFs aren't loaded.
+   */
+  getComponentStruct(type: string, index: number): any | undefined {
+    try {
+      if (type === "room") {
+        const are = this.payload?.are;
+        if (!are?.RootNode?.hasField?.("Rooms")) return undefined;
+        return are.getFieldByLabel("Rooms")?.childStructs?.[index];
+      }
+      const label = ModuleSession.GIT_LABELS[type];
+      const git = this.payload?.git;
+      if (!label || !git?.RootNode?.hasField?.(label)) return undefined;
+      return git.getFieldByLabel(label)?.childStructs?.[index];
+    } catch {
+      return undefined;
+    }
+  }
+
   static set(session: ModuleSession) {
     ModuleSession.current = session;
   }

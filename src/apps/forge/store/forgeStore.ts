@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ModuleData } from "@/apps/forge/module/moduleTypes";
 
 /**
  * Cross-pane UI state for the Forge-first shell.
@@ -70,6 +71,10 @@ export interface ForgeStore {
   openModule: OpenModuleInfo | null;
   setOpenModule: (mod: OpenModuleInfo | null) => void;
 
+  /** Parsed module components (set by ModuleTree after loading). */
+  moduleData: ModuleData | null;
+  setModuleData: (data: ModuleData | null) => void;
+
   // --- Selection (drives the Inspector) ---
   selection: ForgeSelection | null;
   setSelection: (selection: ForgeSelection | null) => void;
@@ -94,7 +99,11 @@ export const useForgeStore = create<ForgeStore>((set) => ({
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
 
   openModule: null,
-  setOpenModule: (openModule) => set({ openModule, selection: null }),
+  setOpenModule: (openModule) =>
+    set({ openModule, selection: null, moduleData: null }),
+
+  moduleData: null,
+  setModuleData: (moduleData) => set({ moduleData }),
 
   selection: null,
   setSelection: (selection) => set({ selection }),

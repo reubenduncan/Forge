@@ -90,6 +90,27 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   removed bootstrap + global `button{}`/forms/layout styles that bled onto shadcn buttons.
   Verified in Chrome (menubar, dropdown, Settings dialog, theme) with no console errors.
 
+- **Phase 3 (feat/forge-file-tree-settings):** lazy game-directory file tree + real Settings.
+  Filesystem abstraction in `src/apps/forge/fs/`: pure `fileTree.ts` (`deriveChildren`,
+  `basename`, `extOf` — unit-tested), `GameFileSystemProvider` (wraps `GameFileSystem.readdir`),
+  `MockFileSystemProvider` (preview), `provider.ts` selector (mock when `?ui=preview`).
+  `resourceKinds.ts` maps extensions → inspector selection kind (`.mod/.rim` = module).
+  `components/FileTree/FileTree.tsx` renders the lazy tree; selecting a `.mod/.rim` sets
+  `openModule`, other files set `selection`. Settings dialog (`SettingsDialog.tsx`) uses
+  `settings/gameSettings.ts` to pick a directory (`ForgeFileSystem.showOpenDirectoryDialog`),
+  validate `chitin.key`, persist to `ApplicationProfile`/`ConfigClient`, and reload; version
+  select switches profile via `?key=`. Verified in Chrome preview (tree lazy-loads, open
+  module wires status bar/module panel/inspector/Play). Note: `GameFileSystem.readdir` returns
+  game-root-relative paths and the **browser** backend prefixes the root folder name at the top
+  level — `deriveChildren` normalizes via basename + manual child-path joins.
+
+### IMPORTANT gotcha — keep engine imports out of unit-tested modules
+Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
+breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the
+logic; `fs/GameFileSystemProvider.ts` does the engine import). The AppleDouble `._*` files
+**regenerate** on this volume — `jest.config.js` ignores `/\._`, and `find . -name '._*' -delete`
+clears them if git/tests choke.
+
 ### Dev / UI testing
 - **`?ui=preview`** on the forge URL renders the shell WITHOUT engine init or a game
   directory — use it to build/screenshot UI when game files aren't available. Real runs use

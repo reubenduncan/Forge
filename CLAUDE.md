@@ -54,6 +54,33 @@ record non-obvious findings, time-savers, and a change log as work progresses.
 - Filesystem: dual browser/Electron paths. See `ForgeFileSystem.ts`, `GameFileSystem`,
   `helpers/PathParse.ts`, `FileTypeManager.ts`, and the drag/drop handlers in `App.tsx`.
 
+## New Forge architecture (implemented)
+Entry `index.tsx` → `App.tsx` (keeps engine init/grant/loading) → `components/shell/ForgeShell`
+(shadcn three-pane). Cross-pane UI state in `store/forgeStore.ts` (zustand): `gameDir`,
+`gameKey`, `openModule`, `moduleData`, `selection`, `playMode`, `settingsOpen`.
+- **Left top** `components/FileTree` — lazy game-dir tree via `fs/` provider (`fileTree.ts`
+  pure core + `GameFileSystemProvider`/`MockFileSystemProvider`, selected by `fs/provider.ts`).
+  `.mod`/`.rim` → `setOpenModule`; other files → `setSelection` (`fs/resourceKinds.ts`).
+- **Left bottom** `components/ModuleTree` — groups by template type (`module/moduleTypes.ts` +
+  `moduleParse.ts`); loaded by `module/loader.ts` (Real via ERF/RIM/GFF, Mock for preview).
+  Live GFFs held in `module/ModuleSession` (non-reactive — UI reads `store.moduleData`).
+- **Center** `components/SceneView` — `scene/sceneController` (reuses `TabModuleEditorState`'s
+  `UI3DRenderer`) + shadcn tool palette; `scene/sceneModule` builds the scene from session GFFs;
+  `scene/playController` runs the engine in-process on Play.
+- **Right** `components/Inspector` — routes by `selection.kind`; `GFFFieldsView` renders
+  `.ifo`/`.are`/GIT-instance fields.
+- shadcn primitives in `ui/`; Tailwind scoped to the Forge bundle (Phase 1).
+
+## Remaining cleanup (follow-ups, not yet done)
+- Legacy tab UI (`MenuTop`, `LayoutContainer`, `components/tabs/*`, `states/tabs/Tab*` except
+  the reused `TabModuleEditorState`) and the Project workflow (`Project.ts`,
+  `ProjectFileSystem.ts`, `RecentProject.ts`, `TabProjectExplorerState`, `enum/ProjectType.ts`,
+  `ModalNewProjectState`) are now unused by the shell but still in the bundle — safe to delete
+  once `SceneView` no longer depends on `TabModuleEditorState` (lift renderer/tool logic out).
+- `react-bootstrap` / bootstrap can be dropped from Forge only after the legacy tabs are removed.
+- Things only testable with real game files: real `.mod`/`.rim` parse, in-scene geometry,
+  the engine play-test launch. Use a real KotOR/TSL install (Settings → game dir) to validate.
+
 ## Refactor target (Forge-first)
 Three-pane shadcn shell: **left** = game-directory file tree + module-component tree (grouped
 by template type + top-level module entry); **center** = 3D scene with a **Play** button that
@@ -152,6 +179,11 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   `GameInitializer` (which imports `@/apps/game/KotOR`) reuses the global engine instead of
   inlining a second copy. The engine launch needs real game files (skipped in `?ui=preview`,
   which shows a notice); play/stop toggle + viewport swap + PLAYING badge verified in preview.
+
+- **Phase 8 (chore/forge-cleanup-tests):** added unit tests for the store and `ModuleSession`
+  (24 tests, 6 suites). Full regression build of all bundles is green. Final architecture map +
+  follow-ups documented above. Legacy code deletion deferred (see "Remaining cleanup") because
+  `SceneView` still reuses `TabModuleEditorState`. Merged `feat/forge-first` → `master`.
 
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and

@@ -80,6 +80,24 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   resizable, separator, scroll-area, tooltip, dialog, input, label, dropdown-menu, menubar.
   Verified: Tailwind utilities/vars present in `dist/forge/forge.js`, absent from `dist/game/`.
 
+- **Phase 2 (feat/forge-shell):** replaced the legacy tab/LayoutContainer UI with a
+  shadcn three-pane shell. New `App.tsx` keeps the engine init/grant/loading lifecycle and
+  renders `components/shell/ForgeShell.tsx` (menubar + resizable file/module docks + scene +
+  inspector + status bar). Added Zustand store `store/forgeStore.ts` (gameDir, gameKey,
+  openModule, selection, playMode, settingsOpen). Pinned `react-resizable-panels@^2.1.7`
+  (v4 renamed exports and breaks the shadcn resizable component). **Slimmed `app.scss`** to
+  only the surviving legacy chrome (font-awesome, grant-access modal, keyframes, fonts) —
+  removed bootstrap + global `button{}`/forms/layout styles that bled onto shadcn buttons.
+  Verified in Chrome (menubar, dropdown, Settings dialog, theme) with no console errors.
+
+### Dev / UI testing
+- **`?ui=preview`** on the forge URL renders the shell WITHOUT engine init or a game
+  directory — use it to build/screenshot UI when game files aren't available. Real runs use
+  `http://localhost:8080/forge/?key=kotor` (will show the grant-access gate until a game dir
+  is granted). Dev server: `npm run dev` → port 8080, serves `dist/`, `writeToDisk: true`.
+- After changing an installed dependency version, **restart** the dev server (HMR won't pick
+  up node_modules changes; you'll see stale ENOENT module errors otherwise).
+
 ### shadcn usage notes
 - Import path: `@/apps/forge/ui/<component>`; `cn` from `@/apps/forge/ui/lib/utils`.
 - To add a new shadcn component, hand-create the file under `src/apps/forge/ui/` (do NOT run

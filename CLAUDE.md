@@ -117,6 +117,17 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   Verified in Chrome preview: open module → groups populate with counts → select instance
   updates inspector/status bar. The real `.mod` parse path is untested without game files.
 
+- **Phase 5 (feat/forge-inspector):** the Inspector. `components/Inspector/GFFFieldsView.tsx`
+  is a recursive read-only property grid for any GFFStruct (scalars, vectors, nested
+  struct/list, CExoLocString) — used for module `.ifo`/`.are` and GIT instance structs.
+  `components/Inspector/Inspector.tsx` routes by `selection.kind`: module → IFO/ARE field
+  sections (or a summary in preview); instance (creature/door/…) → its GIT struct via
+  `ModuleSession.getComponentStruct(type,index)` (or plain info in preview); file resource →
+  an info card. Added `moduleData` to the Zustand store (set by ModuleTree after load) so the
+  inspector re-renders when a module finishes loading — `ModuleSession` itself is NOT reactive,
+  so anything that must update on module load reads `store.moduleData`, not `ModuleSession`.
+  Verified in Chrome preview (module summary, instance fallback) with no console errors.
+
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
 breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the

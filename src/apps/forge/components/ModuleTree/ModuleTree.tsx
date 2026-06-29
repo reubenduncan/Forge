@@ -97,6 +97,7 @@ export const ModuleTree: React.FC = () => {
   const openModule = useForgeStore((s) => s.openModule);
   const selection = useForgeStore((s) => s.selection);
   const setSelection = useForgeStore((s) => s.setSelection);
+  const setModuleData = useForgeStore((s) => s.setModuleData);
 
   const [data, setData] = useState<ModuleData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -113,7 +114,10 @@ export const ModuleTree: React.FC = () => {
     getModuleLoader()
       .load(openModule.path, openModule.name, openModule.container)
       .then((result) => {
-        if (!cancelled) setData(result);
+        if (!cancelled) {
+          setData(result);
+          setModuleData(result);
+        }
       })
       .catch((e) => {
         console.error("ModuleTree: failed to load module", e);

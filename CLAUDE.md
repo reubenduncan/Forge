@@ -104,6 +104,19 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   game-root-relative paths and the **browser** backend prefixes the root folder name at the top
   level — `deriveChildren` normalizes via basename + manual child-path joins.
 
+- **Phase 4 (feat/forge-module-tree):** module component tree. `src/apps/forge/module/`:
+  pure `moduleTypes.ts` (`ComponentType`, `COMPONENT_GROUPS`, `groupComponents`) +
+  `moduleParse.ts` (`buildComponents` from raw GIT/ARE lists) — both unit-tested.
+  `RealModuleLoader.ts` reads the `.mod`/`.rim` via `ERFObject`/`RIMObject` (from a
+  `GameFileSystem.readFile` buffer), pulls IFO/ARE/GIT `GFFObject`s, and reads GIT lists
+  (labels: `Creature List`, `Door List`, `Placeable List`, `TriggerList`, `Encounter List`,
+  `WaypointList`, `SoundList`, `StoreList`, `CameraList`) + ARE `Rooms`. `ModuleSession`
+  holds the live GFF objects for the inspector/scene (kept out of the Zustand store).
+  `MockModuleLoader` + `loader.ts` selector drive preview. `components/ModuleTree/ModuleTree.tsx`
+  renders the top-level module entry + grouped components; selecting sets `selection`.
+  Verified in Chrome preview: open module → groups populate with counts → select instance
+  updates inspector/status bar. The real `.mod` parse path is untested without game files.
+
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
 breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the

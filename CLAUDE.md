@@ -185,6 +185,15 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   follow-ups documented above. Legacy code deletion deferred (see "Remaining cleanup") because
   `SceneView` still reuses `TabModuleEditorState`. Merged `feat/forge-first` → `master`.
 
+- **fix (fix/forge-git-placeable-sound-position):** real-module scene load crashed in
+  `ForgePlaceable.setGITInstance` (`getFieldByLabel('XPosition')` → null). The `Forge*` GIT
+  conventions diverge from the game's: **placeables/doors use `X`/`Y`/`Z` + `Bearing`**, while
+  creatures/triggers/waypoints/encounters/items/stores/**sounds** use
+  `XPosition`/`YPosition`/`ZPosition` + `XOrientation`. `ForgePlaceable` wrongly read `XPosition`
+  and `ForgeSound` wrongly read `X`. Both now read defensively (try both conventions, guard
+  nulls). If other `Forge*.setGITInstance` hit null fields on real modules, harden them the
+  same way (mirror the engine's `hasField` guards).
+
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
 breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the

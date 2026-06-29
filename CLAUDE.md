@@ -128,6 +128,20 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   so anything that must update on module load reads `store.moduleData`, not `ModuleSession`.
   Verified in Chrome preview (module summary, instance fallback) with no console errors.
 
+- **Phase 6 (feat/forge-scene-editor):** 3D scene/module editor in the center pane.
+  `scene/sceneController.ts` reuses a single `TabModuleEditorState` (owns `UI3DRenderer` +
+  grid + transform/selection tooling). `components/SceneView/SceneView.tsx` mounts the renderer
+  via the existing `UI3DRendererView`, adds a shadcn tool palette (Select/Move/Rotate/Scale +
+  Fit-camera) wired to `controller.setControlMode`, and the Play button. `ScenePanel` now
+  renders `SceneView`. `scene/sceneModule.ts` builds the in-editor scene from the live
+  IFO/ARE/GIT in `ModuleSession` (mirrors the legacy `FromProject` flow:
+  `new ForgeModule(ifo)` → `area = new ForgeArea(git, are)` → `module.setContext(renderer)` →
+  `module.load()`); runs only with real game files. Scene clicks bridge to `store.selection`
+  (`onSelectionChanged`); inspector has a scene-object case.
+  **Gotcha:** do NOT call `TabState.show()/hide()` outside a tab manager (it derefs
+  `#tabManager.hideAll`) — drive `controller.ui3DRenderer.enabled` + `.render()` directly.
+  Verified in Chrome preview: viewport renders grid + orbit + axis gizmo, tools toggle.
+
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
 breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the

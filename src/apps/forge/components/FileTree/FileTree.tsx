@@ -6,13 +6,16 @@ import {
   FolderOpen,
   File as FileIcon,
   Package,
+  Archive,
   Loader2,
 } from "lucide-react";
 import { cn } from "@/apps/forge/ui/lib/utils";
 import { DirListing, FsEntry } from "@/apps/forge/fs/fileTree";
 import { getFileSystemProvider } from "@/apps/forge/fs/provider";
+import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
-import { mapExtToSelectionKind, isModuleContainer } from "@/apps/forge/fs/resourceKinds";
+import { mapExtToSelectionKind, isModuleContainer, isArchiveContainer } from "@/apps/forge/fs/resourceKinds";
+import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
 
 const ROW = "flex items-center gap-1 h-6 px-1 text-xs cursor-pointer select-none rounded-sm hover:bg-accent/60";
 
@@ -114,9 +117,119 @@ const DirRow: React.FC<NodeProps> = ({ entry, depth }) => {
           {listing.dirs.map((d) => (
             <DirRow key={d.path} entry={d} depth={depth + 1} />
           ))}
-          {listing.files.map((f) => (
-            <FileRow key={f.path} entry={f} depth={depth + 1} />
-          ))}
+          {listing.files.map((f) =>
+            isArchiveContainer(f.ext) ? (
+              <ArchiveRow key={f.path} entry={f} depth={depth + 1} />
+            ) : (
+              <FileRow key={f.path} entry={f} depth={depth + 1} />
+            )
+          )}
+        </>
+      )}
+    </>
+  );
+};
+
+const ArchiveRow: React.FC<NodeProps> = ({ entry, depth }) => {
+  const [open, setOpen] = useState(false);
+  const [entries, setEntries] = useState<ArchiveEntry[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const selection = useForgeStore((s) => s.selection);
+  const setSelection = useForgeStore((s) => s.setSelection);
+  const setOpenModule = useForgeStore((s) => s.setOpenModule);
+
+  const isModule = isModuleContainer(entry.ext);
+  const ext = entry.ext.toLowerCase();
+  const archiveType = ext === "bif" ? "bif" : ext === "erf" ? "erf" : ext === "mod" ? "mod" : "rim";
+
+  const toggle = useCallback(async () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !entries && !loading) {
+      setLoading(true);
+      try {
+        const result = await getArchiveProvider().listContents(entry.path, archiveType);
+        setEntries(result);
+      } catch (e) {
+        console.error("FileTree: failed to list archive", entry.path, e);
+        setEntries([]);
+      } finally {
+        setLoading(false);
+      }
+    }
+  }, [open, entries, loading, entry.path, archiveType]);
+
+  const handleChevronClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    toggle();
+  };
+
+  const handleRowClick = () => {
+    if (isModule) {
+      const name = entry.name.replace(/\.[^.]+$/, "");
+      setOpenModule({
+        path: entry.path,
+        name,
+        container: entry.ext === "rim" ? "rim" : "mod",
+      });
+      setSelection({ kind: "module", id: entry.path, label: name });
+    } else {
+      toggle();
+    }
+  };
+
+  const handleEntryClick = (archiveEntry: ArchiveEntry) => {
+    setSelection({
+      kind: mapExtToSelectionKind(archiveEntry.ext),
+      id: archiveEntry.path,
+      label: archiveEntry.name,
+      data: { ...archiveEntry, isArchiveEntry: true },
+    });
+  };
+
+  const selected = !isModule && selection?.id === entry.path;
+
+  return (
+    <>
+      <div
+        className={cn(ROW, selected && "bg-accent text-accent-foreground")}
+        style={{ paddingLeft: depth * 12 + 8 }}
+        onClick={handleRowClick}
+        title={entry.path}
+      >
+        <span onClick={handleChevronClick} className="flex items-center">
+          {open ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          )}
+        </span>
+        {isModule ? (
+          <Package className="h-3.5 w-3.5 shrink-0 text-primary" />
+        ) : (
+          <Archive className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
+        )}
+        <span className="truncate">{entry.name}</span>
+        {loading && <Loader2 className="ml-auto h-3 w-3 animate-spin text-muted-foreground" />}
+      </div>
+      {open && entries && (
+        <>
+          {entries.map((ae) => {
+            const entrySelected = selection?.id === ae.path;
+            return (
+              <div
+                key={ae.path}
+                className={cn(ROW, entrySelected && "bg-accent text-accent-foreground")}
+                style={{ paddingLeft: (depth + 1) * 12 + 8 }}
+                onClick={() => handleEntryClick(ae)}
+                title={ae.path}
+              >
+                <span className="w-3.5" />
+                <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{ae.name}</span>
+              </div>
+            );
+          })}
         </>
       )}
     </>
@@ -176,9 +289,13 @@ export const FileTree: React.FC = () => {
       {listing.dirs.map((d) => (
         <DirRow key={d.path} entry={d} depth={0} />
       ))}
-      {listing.files.map((f) => (
-        <FileRow key={f.path} entry={f} depth={0} />
-      ))}
+      {listing.files.map((f) =>
+        isArchiveContainer(f.ext) ? (
+          <ArchiveRow key={f.path} entry={f} depth={0} />
+        ) : (
+          <FileRow key={f.path} entry={f} depth={0} />
+        )
+      )}
     </div>
   );
 };

@@ -1,9 +1,14 @@
-import React, { useState } from "react";
-import { ChevronDown, ChevronRight, FileText, Box, Image, Layers } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { ChevronDown, ChevronRight, FileText, Box, Image, Layers, Users, DoorOpen, Package, Swords, Volume2, Store, AlertTriangle, MapPin, Loader2 } from "lucide-react";
 import { cn } from "@/apps/forge/ui/lib/utils";
-import { useForgeStore } from "@/apps/forge/store/forgeStore";
+import { useForgeStore, ForgeSelection } from "@/apps/forge/store/forgeStore";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { GFFFieldsView } from "@/apps/forge/components/Inspector/GFFFieldsView";
+import { TemplateEditor } from "@/apps/forge/components/Inspector/template/TemplateEditor";
+import { TEMPLATE_SCHEMAS } from "@/apps/forge/components/Inspector/template/schemas";
+import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
+import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
+import * as KotOR from "@/KotOR";
 
 const Section: React.FC<{
   title: string;
@@ -60,6 +65,44 @@ export const Inspector: React.FC = () => {
   }
 
   const session = ModuleSession.current;
+
+  // --- Archive resource (inside a .bif / .mod / .rim / .erf) ---
+  // Check before template routing so archive entries always load via ArchiveResourceView
+  if ((selection.data as any)?.isArchiveEntry === true) {
+    return <ArchiveResourceView selection={selection} />;
+  }
+
+  // --- Template-kind routing (creature, door, placeable, item, etc.) ---
+  const TEMPLATE_KINDS = new Set(["creature", "door", "placeable", "item", "trigger", "waypoint", "sound", "store", "encounter"]);
+  if (TEMPLATE_KINDS.has(selection.kind)) {
+    const schema = TEMPLATE_SCHEMAS[selection.kind];
+    const icon =
+      selection.kind === "creature" ? <Users className="h-4 w-4" /> :
+      selection.kind === "door" ? <DoorOpen className="h-4 w-4" /> :
+      selection.kind === "placeable" ? <Package className="h-4 w-4" /> :
+      selection.kind === "item" ? <Swords className="h-4 w-4" /> :
+      selection.kind === "trigger" ? <AlertTriangle className="h-4 w-4" /> :
+      selection.kind === "waypoint" ? <MapPin className="h-4 w-4" /> :
+      selection.kind === "sound" ? <Volume2 className="h-4 w-4" /> :
+      selection.kind === "store" ? <Store className="h-4 w-4" /> :
+      <Box className="h-4 w-4" />;
+
+    return (
+      <div className="flex h-full flex-col forge-scroll">
+        <Header icon={icon} title={selection.label || selection.id} subtitle={schema?.label ?? selection.kind} />
+        <div className="flex-1 overflow-auto">
+          {schema ? (
+            <TemplateEditor selection={selection} schema={schema} />
+          ) : (
+            <Section title="Template">
+              <Prop label="Kind" value={selection.kind} />
+              <Prop label="Label" value={selection.label} />
+            </Section>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // --- Module-level selection (.ifo / .are) ---
   if (selection.kind === "module") {
@@ -167,6 +210,82 @@ export const Inspector: React.FC = () => {
           ? "A texture preview is coming with the inspector asset viewers."
           : "Open this resource to inspect its contents."}
       </div>
+    </div>
+  );
+};
+
+const GFF_EXTS = new Set(["ifo", "are", "git", "gff", "dlg", "jrl", "fac", "gui", "bic", "2da", "utc", "utd", "ute", "uti", "utm", "utp", "uts", "utt", "utw"]);
+
+const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selection }) => {
+  const archiveEntry = selection.data as ArchiveEntry & { isArchiveEntry: true };
+  const [loading, setLoading] = useState(false);
+  const [gff, setGff] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const isGff = GFF_EXTS.has(archiveEntry.ext);
+
+  useEffect(() => {
+    if (!isGff) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setGff(null);
+
+    (async () => {
+      try {
+        const provider = getArchiveProvider();
+        const buffer = await provider.readResource(archiveEntry);
+        if (cancelled) return;
+        if (!buffer || buffer.byteLength === 0) {
+          setError("Empty resource");
+          return;
+        }
+        const gffObj = new KotOR.GFFObject(buffer);
+        setGff(gffObj);
+      } catch (e) {
+        if (!cancelled) setError(String(e));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [selection.id]);
+
+  const archiveLabel = archiveEntry.archiveType.toUpperCase();
+
+  return (
+    <div className="h-full overflow-auto forge-scroll">
+      <Header icon={isGff ? <FileText className="h-4 w-4" /> : <Box className="h-4 w-4" />} title={archiveEntry.name} subtitle={archiveEntry.ext} />
+      <Section title={`${archiveLabel} Resource`}>
+        <Prop label="Name" value={archiveEntry.name} />
+        <Prop label="Archive" value={archiveEntry.archivePath} />
+        <Prop label="ResRef" value={archiveEntry.resRef} />
+        <Prop label="Type" value={`${archiveEntry.ext} (${archiveEntry.resType})`} />
+        <Prop label="Size" value={`${archiveEntry.size} bytes`} />
+      </Section>
+      {loading && (
+        <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+          <Loader2 className="h-3 w-3 animate-spin" /> Loading…
+        </div>
+      )}
+      {error && (
+        <Section title="Error">
+          <div className="px-3 py-1 text-xs text-destructive">{error}</div>
+        </Section>
+      )}
+      {gff && (
+        <Section title="GFF Fields">
+          <GFFFieldsView struct={gff.RootNode} />
+        </Section>
+      )}
+      {!isGff && !loading && !error && (
+        <Section title="Preview">
+          <div className="px-3 py-2 text-[11px] text-muted-foreground">
+            A preview for this resource type is not yet available.
+          </div>
+        </Section>
+      )}
     </div>
   );
 };

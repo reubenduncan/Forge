@@ -1,0 +1,9 @@
+export { TextField } from "@/apps/forge/components/Inspector/template/fields/TextField";
+export { NumberField } from "@/apps/forge/components/Inspector/template/fields/NumberField";
+export { CheckboxField } from "@/apps/forge/components/Inspector/template/fields/CheckboxField";
+export { DropdownField } from "@/apps/forge/components/Inspector/template/fields/DropdownField";
+export { LocStringField } from "@/apps/forge/components/Inspector/template/fields/LocStringField";
+export { VectorField } from "@/apps/forge/components/Inspector/template/fields/VectorField";
+export { OrientationField } from "@/apps/forge/components/Inspector/template/fields/OrientationField";
+export { StructField } from "@/apps/forge/components/Inspector/template/fields/StructField";
+export { ListField } from "@/apps/forge/components/Inspector/template/fields/ListField";

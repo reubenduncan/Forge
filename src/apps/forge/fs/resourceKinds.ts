@@ -6,11 +6,17 @@ export function isModuleContainer(ext: string): boolean {
   return e === "mod" || e === "rim";
 }
 
+/** True for archive files that should be expandable like folders (bif, erf, mod, rim). */
+export function isArchiveContainer(ext: string): boolean {
+  const e = ext.toLowerCase();
+  return e === "bif" || e === "erf" || e === "mod" || e === "rim";
+}
+
 const TEMPLATE_KINDS: Record<string, SelectionKind> = {
   utc: "creature",
   utd: "door",
   ute: "encounter",
-  uti: "resource", // items have no scene object; inspected as a template
+  uti: "item",
   utm: "store",
   utp: "placeable",
   uts: "sound",

@@ -24,6 +24,7 @@ export type SelectionKind =
   | "store"
   | "encounter"
   | "camera"
+  | "item"
   | "room"
   | "gff"           // a generic GFF resource (.ifo/.are/.git/.utc/...)
   | "model"         // mdl/mdx

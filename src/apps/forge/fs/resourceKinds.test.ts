@@ -1,4 +1,4 @@
-import { isModuleContainer, mapExtToSelectionKind } from "@/apps/forge/fs/resourceKinds";
+import { isModuleContainer, isArchiveContainer, mapExtToSelectionKind } from "@/apps/forge/fs/resourceKinds";
 
 describe("isModuleContainer", () => {
   it("recognizes mod and rim (case-insensitive)", () => {
@@ -6,6 +6,20 @@ describe("isModuleContainer", () => {
     expect(isModuleContainer("RIM")).toBe(true);
     expect(isModuleContainer("utc")).toBe(false);
     expect(isModuleContainer("")).toBe(false);
+  });
+});
+
+describe("isArchiveContainer", () => {
+  it("recognizes bif, erf, mod, rim (case-insensitive)", () => {
+    expect(isArchiveContainer("bif")).toBe(true);
+    expect(isArchiveContainer("BIF")).toBe(true);
+    expect(isArchiveContainer("erf")).toBe(true);
+    expect(isArchiveContainer("ERF")).toBe(true);
+    expect(isArchiveContainer("mod")).toBe(true);
+    expect(isArchiveContainer("MOD")).toBe(true);
+    expect(isArchiveContainer("rim")).toBe(true);
+    expect(isArchiveContainer("utc")).toBe(false);
+    expect(isArchiveContainer("")).toBe(false);
   });
 });
 

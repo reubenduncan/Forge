@@ -432,19 +432,41 @@ export class UI3DRenderer extends EventListenerModel {
     for(let i = 0; i < objects.length; i++){
       this.#box3.expandByObject(objects[i]);
     }
-    this.#box3.getCenter(this.#center);
-    this.orbitControls.target.copy(this.#center);
+    // Only adopt the computed center/target when the bounds are real. An empty or
+    // NaN box would otherwise poison orbitControls.target with NaN and blank the
+    // viewport.
+    if(!this.#box3.isEmpty()){
+      const center = this.#box3.getCenter(new THREE.Vector3());
+      if(isFinite(center.x) && isFinite(center.y) && isFinite(center.z)){
+        this.#center.copy(center);
+        this.orbitControls.target.copy(center);
+      }
+    }
   }
 
   public fitCameraToScene(offset: number = 1.25): void {
     console.log('fitCameraToScene', offset);
     this.updateCameraFocus();
     if(!this.#center) return;
-    
+
+    // Bail if there is nothing to frame. An empty Box3 yields a NaN center and a
+    // negative/Infinite size, which would otherwise put the camera at NaN and
+    // render a blank (grey) viewport. Leave the current camera untouched so the
+    // grid / default view stays visible.
+    if(this.#box3.isEmpty()){
+      console.warn('fitCameraToScene: empty scene bounds, keeping current camera');
+      return;
+    }
+
     // Calculate bounding box size (box3 is already calculated in updateCameraFocus)
     const boxSize = this.#box3.getSize(new THREE.Vector3());
     const maxSize = Math.max(boxSize.x, boxSize.y, boxSize.z);
-    
+
+    if(!isFinite(maxSize) || maxSize <= 0 || !isFinite(this.#center.x) || !isFinite(this.#center.y) || !isFinite(this.#center.z)){
+      console.warn('fitCameraToScene: non-finite scene bounds, keeping current camera', this.#center, boxSize);
+      return;
+    }
+
     const fov = THREE.MathUtils.degToRad(this.camera.fov); // vertical fov in radians
     const aspect = this.camera.aspect;
 

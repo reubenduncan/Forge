@@ -478,6 +478,18 @@ export class UI3DRenderer extends EventListenerModel {
     // Take the larger one, then apply offset
     const distance = offset * Math.max(fitHeightDistance, fitWidthDistance);
 
+    // Diagnostic: surfaces what we're actually framing (helps catch a stray
+    // object at extreme coords blowing up the bounds, or a tiny/empty fit).
+    console.log('fitCameraToScene bounds', {
+      center: this.#center.toArray(),
+      boxMin: this.#box3.min.toArray(),
+      boxMax: this.#box3.max.toArray(),
+      maxSize,
+      distance,
+      sceneChildren: this.scene.children.length,
+      selectableChildren: this.selectable.children.reduce((n, g: any) => n + (g.children?.length || 0), 0),
+    });
+
     // Get the direction vector based on the current cameraView
     const direction = this.getDirectionForView(this.cameraView);
 
@@ -491,9 +503,10 @@ export class UI3DRenderer extends EventListenerModel {
     this.orbitControls.target.copy(this.#center);
     this.camera.lookAt(this.#center);
 
-    // Optionally update near/far to better match scene scale
-    this.camera.near = distance / 100;
-    this.camera.far = distance * 100;
+    // Update near/far to match scene scale, but clamp so the editor grid and
+    // normal-scale geometry can't be clipped out (which renders a blank view).
+    this.camera.near = Math.min(Math.max(distance / 1000, 0.05), 1);
+    this.camera.far = Math.max(distance * 100, 50000);
     this.camera.updateProjectionMatrix();
 
     this.orbitControls.update();

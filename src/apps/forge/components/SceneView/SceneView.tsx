@@ -43,9 +43,13 @@ const TOOLS: {
 export const SceneView: React.FC = () => {
   const openModule = useForgeStore((s) => s.openModule);
   const moduleData = useForgeStore((s) => s.moduleData);
+  const selection = useForgeStore((s) => s.selection);
   const playMode = useForgeStore((s) => s.playMode);
   const setPlayMode = useForgeStore((s) => s.setPlayMode);
   const setSelection = useForgeStore((s) => s.setSelection);
+  // Guards the selection sync so a programmatic 3D selection (driven from the
+  // tree/store) doesn't echo back into the store and loop.
+  const suppressSelSync = useRef(false);
 
   const controller = getSceneController();
   const [controlMode, setControlMode] = useState<TabModuleEditorControlMode>(
@@ -74,29 +78,63 @@ export const SceneView: React.FC = () => {
     return () => controller.removeEventListener("onControlModeChange", onMode);
   }, [controller]);
 
-  // Bridge scene selection -> store (so the inspector reflects clicks in 3D).
+  // Bridge 3D selection -> store. Uses the SAME {type, index} identity the module
+  // tree uses (ForgeArea parses the GIT in the same order, so array index ==
+  // tree component index). This makes the tree highlight the object and lets the
+  // inspector load its template, exactly as if it were selected in the tree.
   useEffect(() => {
     const onSel = (gameObject: any) => {
+      if (suppressSelSync.current) return;
       if (!gameObject) {
         setSelection(null);
         return;
       }
       const type = controller.getGameObjectTypeFromGameObject(gameObject);
-      const kindMap: Record<string, any> = {
-        item: "resource",
-      };
-      const kind = type ? kindMap[type] || type : "resource";
+      if (!type) {
+        setSelection(null);
+        return;
+      }
+      const arr = (controller.module?.area as any)?.[`${type}s`] as any[] | undefined;
+      const index = Array.isArray(arr) ? arr.indexOf(gameObject) : -1;
       const label =
         gameObject.templateResRef ||
         gameObject.tag ||
+        gameObject.roomName ||
         gameObject.name ||
-        "Scene object";
-      const uuid = gameObject.container?.uuid || `${type}`;
-      setSelection({ kind, id: `scene:${uuid}`, label, data: { scene: true, type } });
+        `${type}`;
+      if (index >= 0) {
+        setSelection({ kind: type as any, id: `${type}:${index}`, label, data: { type, index } });
+      } else {
+        // Not found in an indexable array (e.g. a helper) — fall back to a
+        // non-template scene selection so the inspector still shows something.
+        const uuid = gameObject.container?.uuid || `${type}`;
+        setSelection({ kind: type as any, id: `scene:${uuid}`, label, data: { scene: true, type } });
+      }
     };
     controller.addEventListener("onSelectionChanged", onSel);
     return () => controller.removeEventListener("onSelectionChanged", onSel);
-  }, [controller]);
+  }, [controller, setSelection]);
+
+  // Bridge store selection -> 3D (so selecting in the tree selects in the scene).
+  useEffect(() => {
+    if (preview) return;
+    const data: any = selection?.data;
+    if (!data || typeof data.index !== "number" || typeof data.type !== "string") return;
+    const area: any = controller.module?.area;
+    const arr = area?.[`${data.type}s`] as any[] | undefined;
+    const obj = Array.isArray(arr) ? arr[data.index] : undefined;
+    if (obj && obj !== controller.selectedGameObject) {
+      suppressSelSync.current = true;
+      try {
+        controller.selectGameObject(obj);
+        controller.ui3DRenderer.lookAtObject?.(obj.container);
+      } catch (e) {
+        console.warn("SceneView: failed to select object in 3D", e);
+      } finally {
+        suppressSelSync.current = false;
+      }
+    }
+  }, [selection, preview, controller]);
 
   // Enter/exit play-test. Mounts the real engine into the play viewport and
   // pauses the editor renderer while playing (skipped in preview).

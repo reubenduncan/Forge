@@ -98,16 +98,34 @@ export async function buildSceneModule(
     module.area.module = module;
     module.areas = [module.area];
 
-    // Register the module's archive with the engine resource loader so room
-    // models / walkmeshes / textures resolve through MDLLoader / ResourceLoader
-    // (which search ResourceLoader.ModuleArchives). Without this, room.load()
-    // can't find the room MDLs and no geometry is added to the scene.
-    if (payload?.archive) {
+    // Register the full module archive set with the engine resource loader so
+    // room models / walkmeshes / textures AND blueprints (UTC/UTP/UTD/…) resolve
+    // through MDLLoader / ResourceLoader (which search ResourceLoader.ModuleArchives).
+    //
+    // For RIM modules the placed-object blueprints live in a sibling
+    // "<name>_s.rim", which the game loads alongside the main RIM (see
+    // Module.GetModuleArchives / GetModuleRimB). Without it, creatures/placeables/
+    // doors can't load their templates and never render or populate the inspector.
+    // .mod modules are self-contained, so the sibling simply won't exist.
+    try {
+      const moduleName = (session?.data?.name || "").replace(/_s$/i, "");
+      const archives: any[] = [];
+      if (payload?.archive) archives.push(payload.archive);
       try {
-        await (KotOR as any).ResourceLoader.InitModuleCache([payload.archive]);
+        const siblingRim = new (KotOR as any).RIMObject(`modules/${moduleName}_s.rim`);
+        await siblingRim.load();
+        if (siblingRim?.resources?.length) {
+          archives.push(siblingRim);
+          console.log(`buildSceneModule: registered sibling ${moduleName}_s.rim (${siblingRim.resources.length} resources)`);
+        }
       } catch (e) {
-        console.warn("buildSceneModule: failed to register module archive", e);
+        // No sibling _s.rim (e.g. a self-contained .mod) — fine.
       }
+      if (archives.length) {
+        await (KotOR as any).ResourceLoader.InitModuleCache(archives);
+      }
+    } catch (e) {
+      console.warn("buildSceneModule: failed to register module archives", e);
     }
 
     // The area resref (e.g. "m01aa") used for LYT/VIS/GIT/ARE lookup comes

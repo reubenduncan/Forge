@@ -515,6 +515,11 @@ export class ForgeArea extends ForgeGameObject{
     } catch (e) {
       console.warn("ForgeArea.load: failed to load creatures", e);
     }
+    try {
+      await this.loadObjects();
+    } catch (e) {
+      console.warn("ForgeArea.load: failed to load objects", e);
+    }
     this.context.sceneGraphManager.rebuild();
   }
 
@@ -686,6 +691,38 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   /**
+   * Load the models for the remaining placed-object types. Like loadCreatures,
+   * each object needs its blueprint (UTP/UTD/UTT/...) loaded for appearance and
+   * then its model built; attachObject only added an empty container. Per-object
+   * try/catch so one bad object can't abort the rest.
+   */
+  async loadObjects(): Promise<void> {
+    const groups: { array: ForgeGameObject[]; group: GroupType }[] = [
+      { array: this.doors, group: GroupType.DOOR },
+      { array: this.placeables, group: GroupType.PLACEABLE },
+      { array: this.triggers, group: GroupType.TRIGGER },
+      { array: this.encounters, group: GroupType.ENCOUNTER },
+      { array: this.waypoints, group: GroupType.WAYPOINT },
+      { array: this.sounds, group: GroupType.SOUND },
+      { array: this.stores, group: GroupType.STORE },
+    ];
+    for(const { array, group } of groups){
+      for(let i = 0; i < array.length; i++){
+        const object: any = array[i];
+        try {
+          if(typeof object.loadBlueprint === 'function'){
+            await object.loadBlueprint();
+          }
+          await object.load();
+          this.context.addObjectToGroup(object.container, group);
+        } catch (e) {
+          console.warn(`ForgeArea.loadObjects: skipping ${group} ${i}`, e);
+        }
+      }
+    }
+  }
+
+  /**
    * Load the area's rooms
    */
   async loadRooms(): Promise<void> {
@@ -711,6 +748,9 @@ export class ForgeArea extends ForgeGameObject{
     // Invalidate cache after loading rooms (containers now have children)
     this.invalidateWalkmeshCache();
 
+    // Room linking is best-effort: a failure here must NOT abort the rest of the
+    // module load (creatures / placeables / etc. are loaded after rooms).
+    try {
     for(let j = 0; j < this.rooms.length; j++){
       this.rooms[j].linkRooms();
     }
@@ -741,6 +781,9 @@ export class ForgeArea extends ForgeGameObject{
         }
       }
       // this.walkmesh_rooms = [room1].concat(Array.from(room1.linkedRooms.values()));
+    }
+    } catch (e) {
+      console.warn('ForgeArea.loadRooms: room linking failed', e);
     }
   }
 

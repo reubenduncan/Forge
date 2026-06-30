@@ -204,6 +204,25 @@ shadcn are scoped to the Forge bundle only; other bundles keep bootstrap.
   engine). **Reminder:** legacy `ForgeArea`/`Forge*` still reference `ProjectFileSystem`;
   module-archive sourcing is the pattern to extend when more project-FS reads surface.
 
+- **feat (feat/forge-bif-archive-tree):** BIF files now expand as folders in the file tree. Added `bifTypes.ts` (pure `BifEntry` + `BifArchiveReader` interface), `RealBifArchiveReader.ts` (engine-backed, reads via `BIFObject` + resolves names from `KEYManager.Key`), `MockBifArchiveReader.ts` (preview mode data), and `bifArchiveProvider.ts` (real/mock selector). `FileTree.tsx` gained `ArchiveRow` — renders `.bif` files with a chevron toggle, lazy-loads archive contents on expand, and renders named child resources. `Inspector.tsx`'s `BifResourceView` loads GFF content from BIF resources and renders them via `GFFFieldsView`. `isBifContainer()` added to `resourceKinds.ts` + tests. Build + all 25 tests green.
+
+- **feat (feat/forge-template-inspector):** template inspector with field editing + 3D model
+  preview. Nine `TemplateSchema` definitions (creature, placeable, door, item, trigger,
+  waypoint, sound, store, encounter) with categorized field metadata, each field mapped to
+  the proper input widget (text, number, checkbox, dropdown, locstring, vector, orientation,
+  struct, list). `TemplateFileLoader.ts` loads standalone `.ut*` files from GameFileSystem
+  or ResRef; `TemplateEditor.tsx` routes GFF fields to the matching widget and writes back
+  via `GFFField.setValue()`. `TemplateModelPreview.tsx` renders a small THREE.js viewport
+  at the inspector bottom with orbital rotation and real MDL/MDX model loading via
+  `MDLLoader.loader.load()` → `OdysseyModel3D.FromMDL()` (falls back to a wireframe box on
+  error, e.g. in preview mode). `TemplateEditor` loads live 2DA tables for dynamic dropdowns
+  (appearance lists, model names) via `KotOR.ResourceLoader.loadResource(ResourceTypes["2da"],
+  tableName)`, resolves model resrefs from the 2DA row, and passes them to the preview.
+  `Tooltip` shadcn component added for widget help. `Inspector.tsx` routes template
+  `SelectionKind` to `TemplateEditor` before the BIF check so BIF archive entries with
+  template types get the full editor+preview too. Added `"item"` to `SelectionKind` and
+  mapped `.uti` from `"resource"` to `"item"`. Build + all 25 tests green.
+
 ### IMPORTANT gotcha — keep engine imports out of unit-tested modules
 Jest runs in node; importing `@/KotOR` (the engine) from a module pulls THREE/DOM code and
 breaks tests. Keep pure/testable helpers free of engine imports (e.g. `fs/fileTree.ts` has the
@@ -226,3 +245,19 @@ clears them if git/tests choke.
   matching `@radix-ui/react-*` dep first.
 - Tailwind only processes `.css` in the Forge bundle. Utilities used in `.tsx` are picked up
   via the content globs; no need to touch other bundles.
+
+## Change log (continued)
+
+- **feat (feat/forge-archive-tree-generalize):** generalized the BIF-only archive tree to
+  support all archive types (`.bif`, `.mod`, `.rim`, `.erf`). Created `archiveTypes.ts`
+  (`ArchiveEntry` with `archiveType` discriminator), `RealArchiveReader.ts` (dispatches to
+  `BIFObject`/`ERFObject`/`RIMObject`), `MockArchiveReader.ts` (mock entries for all archive
+  types), `archiveProvider.ts` (replaces `bifArchiveProvider.ts`). Added `isArchiveContainer()`
+  to `resourceKinds.ts` (supersedes `isBifContainer`). Removed old BIF-only files
+  (`bifTypes.ts`, `RealBifArchiveReader.ts`, `MockBifArchiveReader.ts`, `bifArchiveProvider.ts`).
+  **FileTree.tsx:** `ArchiveRow` now handles all archive types; `.mod`/`.rim` rows have
+  separate chevron-click (expand) vs row-click (open module) behavior; `.bif`/`.erf` rows
+  toggle archive view on click. **Inspector.tsx:** `ArchiveResourceView` replaces `BifResourceView`,
+  archive entries route before template kinds to ensure they load from the archive provider.
+  **TemplateEditor.tsx:** updated imports to use new archive types. All 25 tests + webpack build
+  green; old BIF-only imports removed.

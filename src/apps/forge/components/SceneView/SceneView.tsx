@@ -39,6 +39,36 @@ const TOOLS: {
   { mode: TabModuleEditorControlMode.SCALE_CONTROL, label: "Scale", icon: Scale3d },
 ];
 
+/** Component type -> ForgeArea array name. */
+const COMPONENT_ARRAYS: { type: string; array: string }[] = [
+  { type: "creature", array: "creatures" },
+  { type: "door", array: "doors" },
+  { type: "placeable", array: "placeables" },
+  { type: "trigger", array: "triggers" },
+  { type: "encounter", array: "encounters" },
+  { type: "waypoint", array: "waypoints" },
+  { type: "sound", array: "sounds" },
+  { type: "store", array: "stores" },
+  { type: "camera", array: "cameras" },
+  { type: "room", array: "rooms" },
+];
+
+/** Resolve a ForgeGameObject's (type, index) by scanning the area's arrays. */
+function findComponentRef(
+  area: any,
+  gameObject: any
+): { type: string; index: number } | null {
+  if (!area || !gameObject) return null;
+  for (const { type, array } of COMPONENT_ARRAYS) {
+    const arr = area[array];
+    if (Array.isArray(arr)) {
+      const index = arr.indexOf(gameObject);
+      if (index >= 0) return { type, index };
+    }
+  }
+  return null;
+}
+
 /** Center-pane 3D scene/module editor viewport. */
 export const SceneView: React.FC = () => {
   const openModule = useForgeStore((s) => s.openModule);
@@ -89,26 +119,28 @@ export const SceneView: React.FC = () => {
         setSelection(null);
         return;
       }
-      const type = controller.getGameObjectTypeFromGameObject(gameObject);
-      if (!type) {
-        setSelection(null);
-        return;
-      }
-      const arr = (controller.module?.area as any)?.[`${type}s`] as any[] | undefined;
-      const index = Array.isArray(arr) ? arr.indexOf(gameObject) : -1;
       const label =
         gameObject.templateResRef ||
         gameObject.tag ||
         gameObject.roomName ||
         gameObject.name ||
-        `${type}`;
-      if (index >= 0) {
-        setSelection({ kind: type as any, id: `${type}:${index}`, label, data: { type, index } });
+        "object";
+      // Find the object's (type, index) by scanning the area's component arrays
+      // directly — robust against type/array-name mismatches and matching the
+      // exact identity the module tree uses.
+      const ref = findComponentRef(controller.module?.area, gameObject);
+      if (ref) {
+        setSelection({ kind: ref.type as any, id: `${ref.type}:${ref.index}`, label, data: ref });
       } else {
-        // Not found in an indexable array (e.g. a helper) — fall back to a
-        // non-template scene selection so the inspector still shows something.
-        const uuid = gameObject.container?.uuid || `${type}`;
-        setSelection({ kind: type as any, id: `scene:${uuid}`, label, data: { scene: true, type } });
+        // Truly not a placed component (helper/leftover). Use a non-template kind
+        // so the inspector doesn't try to load it as a template/file.
+        console.warn(
+          "SceneView: clicked object not found in area arrays",
+          gameObject?.constructor?.name,
+          { hasArea: !!controller.module?.area }
+        );
+        const uuid = gameObject.container?.uuid || "object";
+        setSelection({ kind: "resource", id: `scene:${uuid}`, label, data: { scene: true } });
       }
     };
     controller.addEventListener("onSelectionChanged", onSel);

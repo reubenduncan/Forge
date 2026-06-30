@@ -421,7 +421,41 @@ export class UI3DRenderer extends EventListenerModel {
     console.log('setCameraFocusMode', mode);
     this.focusMode = mode;
   }
-  
+
+  /** Disposes an object's geometry/materials recursively. */
+  private disposeObject3D(obj: THREE.Object3D){
+    obj.traverse((node: any) => {
+      if(node.geometry?.dispose) node.geometry.dispose();
+      const material = node.material;
+      if(Array.isArray(material)) material.forEach((m: any) => m?.dispose?.());
+      else if(material?.dispose) material.dispose();
+    });
+  }
+
+  /**
+   * Removes and disposes all loaded module objects (rooms, creatures, doors,
+   * placeables, triggers, etc.) so a new module can be loaded without stacking
+   * the previous one in the scene. Editor aids (grid, helpers) are untouched.
+   */
+  clearModuleObjects(){
+    try { this.transformControls?.detach(); } catch(e) { /* noop */ }
+    const moduleGroups: GroupType[] = [
+      GroupType.ROOMS, GroupType.CREATURE, GroupType.DOOR, GroupType.PLACEABLE,
+      GroupType.ITEM, GroupType.TRIGGER, GroupType.WAYPOINT, GroupType.SOUND,
+      GroupType.STORE, GroupType.ENCOUNTER, GroupType.CAMERA, GroupType.LIGHTS,
+    ];
+    for(const groupType of moduleGroups){
+      const group = this.group[groupType];
+      if(!group) continue;
+      for(let i = group.children.length - 1; i >= 0; i--){
+        const child = group.children[i];
+        group.remove(child);
+        this.disposeObject3D(child);
+      }
+    }
+    try { this.sceneGraphManager?.rebuild?.(); } catch(e) { /* noop */ }
+  }
+
   #center: THREE.Vector3 = new THREE.Vector3();
   #box3: THREE.Box3 = new THREE.Box3();
 

@@ -510,7 +510,11 @@ export class ForgeArea extends ForgeGameObject{
     // GameState.scene.fog = this.fog;
 
     await this.loadRooms();
-    await this.loadCreatures();
+    try {
+      await this.loadCreatures();
+    } catch (e) {
+      console.warn("ForgeArea.load: failed to load creatures", e);
+    }
     this.context.sceneGraphManager.rebuild();
   }
 
@@ -671,9 +675,13 @@ export class ForgeArea extends ForgeGameObject{
   async loadCreatures(): Promise<void> {
     for(let i = 0; i < this.creatures.length; i++){
       const creature = this.creatures[i];
-      await creature.loadBlueprint();
-      await creature.load();
-      this.context.addObjectToGroup(creature.container, GroupType.CREATURE);
+      try {
+        await creature.loadBlueprint();
+        await creature.load();
+        this.context.addObjectToGroup(creature.container, GroupType.CREATURE);
+      } catch (e) {
+        console.warn(`ForgeArea.loadCreatures: skipping creature ${i}`, e);
+      }
     }
   }
 
@@ -687,12 +695,16 @@ export class ForgeArea extends ForgeGameObject{
     
     for(let i = 0; i < this.rooms.length; i++){
       const room = this.rooms[i];
-      await room.load();
-      const model = room.model;
-      
-      if(model instanceof KotOR.OdysseyModel3D){
-        model.name = room.roomName;
-        this.context.addObjectToGroup(room.container, GroupType.ROOMS);
+      try {
+        await room.load();
+        const model = room.model;
+        
+        if(model instanceof KotOR.OdysseyModel3D){
+          model.name = room.roomName;
+          this.context.addObjectToGroup(room.container, GroupType.ROOMS);
+        }
+      } catch (e) {
+        console.warn(`ForgeArea.loadRooms: skipping room ${room.roomName || i}`, e);
       }
     }
     

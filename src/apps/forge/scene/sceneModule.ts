@@ -3,6 +3,7 @@ import { TabModuleEditorState } from "@/apps/forge/states/tabs/TabModuleEditorSt
 import { ForgeModule } from "@/apps/forge/module-editor/ForgeModule";
 import { ForgeArea } from "@/apps/forge/module-editor/ForgeArea";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
+import { CameraFocusMode } from "@/apps/forge/UI3DRenderer";
 
 /**
  * Builds the in-editor 3D scene for the currently open module by reusing the
@@ -18,15 +19,12 @@ import { ModuleSession } from "@/apps/forge/module/ModuleSession";
  * overrides win), then falls back to the global ResourceLoader (BIFs + loaded
  * archives) by area resref — the same source the engine's ModuleArea uses.
  */
-async function injectAreaLayoutAndVis(area: any, archive: any): Promise<void> {
+async function injectAreaLayoutAndVis(
+  area: any,
+  archive: any,
+  areaResRef: string
+): Promise<void> {
   const RT = (KotOR as any).ResourceTypes;
-  const areaName: string = (() => {
-    try {
-      return area?.name?.getValue?.() || "";
-    } catch {
-      return "";
-    }
-  })();
 
   const fromArchive = async (resType: number): Promise<Uint8Array | undefined> => {
     if (!archive) return undefined;
@@ -40,9 +38,9 @@ async function injectAreaLayoutAndVis(area: any, archive: any): Promise<void> {
   };
 
   const fromResourceLoader = async (resType: number): Promise<Uint8Array | undefined> => {
-    if (!areaName) return undefined;
+    if (!areaResRef) return undefined;
     try {
-      const buf = await (KotOR as any).ResourceLoader.loadResource(resType, areaName);
+      const buf = await (KotOR as any).ResourceLoader.loadResource(resType, areaResRef);
       return buf && buf.length ? buf : undefined;
     } catch {
       return undefined;
@@ -52,7 +50,7 @@ async function injectAreaLayoutAndVis(area: any, archive: any): Promise<void> {
   try {
     const lytBuf = (await fromArchive(RT.lyt)) || (await fromResourceLoader(RT.lyt));
     if (lytBuf) area.layout = new (KotOR as any).LYTObject(lytBuf);
-    else console.warn(`injectAreaLayoutAndVis: no LYT found for "${areaName}"`);
+    else console.warn(`injectAreaLayoutAndVis: no LYT found for "${areaResRef}"`);
   } catch (e) {
     console.warn("injectAreaLayoutAndVis: failed to read LYT", e);
   }
@@ -65,7 +63,7 @@ async function injectAreaLayoutAndVis(area: any, archive: any): Promise<void> {
       vis.attachArea(area);
       area.visObject = vis;
     } else {
-      console.warn(`injectAreaLayoutAndVis: no VIS found for "${areaName}"`);
+      console.warn(`injectAreaLayoutAndVis: no VIS found for "${areaResRef}"`);
     }
   } catch (e) {
     console.warn("injectAreaLayoutAndVis: failed to read VIS", e);
@@ -87,6 +85,11 @@ export async function buildSceneModule(
   }
 
   try {
+    // Unload any previously-loaded module so scenes don't stack in the renderer.
+    controller.ui3DRenderer.clearModuleObjects();
+    (controller as any).selectedGameObject = undefined;
+    controller.module = undefined;
+
     const module = new ForgeModule(ifo as KotOR.GFFObject);
     module.transWP = "";
     module.setFromIFO(ifo as KotOR.GFFObject);
@@ -95,14 +98,63 @@ export async function buildSceneModule(
     module.area.module = module;
     module.areas = [module.area];
 
+    // Register the module's archive with the engine resource loader so room
+    // models / walkmeshes / textures resolve through MDLLoader / ResourceLoader
+    // (which search ResourceLoader.ModuleArchives). Without this, room.load()
+    // can't find the room MDLs and no geometry is added to the scene.
+    if (payload?.archive) {
+      try {
+        await (KotOR as any).ResourceLoader.InitModuleCache([payload.archive]);
+      } catch (e) {
+        console.warn("buildSceneModule: failed to register module archive", e);
+      }
+    }
+
+    // The area resref (e.g. "m01aa") used for LYT/VIS/GIT/ARE lookup comes
+    // from the IFO's Mod_Area_list — NOT from the ARE's localized Name field.
+    const areaResRef: string = (() => {
+      try {
+        const ifoGFF = ifo as KotOR.GFFObject;
+        const areaList = ifoGFF.RootNode.getFieldByLabel("Mod_Area_list");
+        const structs = areaList?.getChildStructs();
+        if (structs && structs.length > 0) {
+          return structs[0].getFieldByLabel("Area_Name")?.getValue() || "";
+        }
+      } catch {
+        // fall through
+      }
+      // Last resort: use the entry area from Mod_Entry_Area
+      try {
+        const entryArea = (ifo as KotOR.GFFObject).RootNode.getFieldByLabel("Mod_Entry_Area")?.getValue();
+        if (entryArea) return entryArea;
+      } catch {
+        // fall through
+      }
+      return "";
+    })();
+
     // Inject LYT (room layout/positions) and VIS (room visibility) from the
     // module's own archive. The legacy ForgeArea sourced these from the scrapped
     // ProjectFileSystem; in the Forge-first flow they live in the loaded ERF/RIM.
-    await injectAreaLayoutAndVis(module.area, payload?.archive);
+    await injectAreaLayoutAndVis(module.area, payload?.archive, areaResRef);
 
     // Link to the renderer and load the area geometry/objects into the scene.
     module.setContext(controller.ui3DRenderer);
     await module.load();
+
+    // One-line diagnostic: did rooms get created, did any load into the scene,
+    // and is the module archive registered with the resource loader?
+    try {
+      const roomCount = (module.area as any)?.rooms?.length ?? 0;
+      const selectableCount = controller.ui3DRenderer.selectable.children.reduce(
+        (n: number, g: any) => n + (g.children?.length || 0), 0);
+      const archives = (KotOR as any).ResourceLoader.ModuleArchives?.length ?? 0;
+      console.log(`[buildSceneModule] areaResRef="${areaResRef}" rooms=${roomCount} selectableChildren=${selectableCount} moduleArchives=${archives} hasLayout=${!!(module.area as any)?.layout}`);
+    } catch (e) { /* diagnostic only */ }
+
+    // Frame the loaded module objects, not the whole scene — otherwise the
+    // 2500-unit editor grid (and any stray object) dominates the camera fit.
+    controller.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
 
     controller.module = module;
     controller.processEventListener("onModuleLoaded", [module]);

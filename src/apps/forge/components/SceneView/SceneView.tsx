@@ -42,6 +42,7 @@ const TOOLS: {
 /** Center-pane 3D scene/module editor viewport. */
 export const SceneView: React.FC = () => {
   const openModule = useForgeStore((s) => s.openModule);
+  const moduleData = useForgeStore((s) => s.moduleData);
   const playMode = useForgeStore((s) => s.playMode);
   const setPlayMode = useForgeStore((s) => s.setPlayMode);
   const setSelection = useForgeStore((s) => s.setSelection);
@@ -118,16 +119,26 @@ export const SceneView: React.FC = () => {
     }
   }, [playMode, openModule?.path, preview, controller]);
 
-  // Build the module scene when a real module is loaded.
+  // Build the module scene once the loader has populated ModuleSession (signalled
+  // by moduleData changing). Keying off moduleData — not openModule — avoids the
+  // race where this effect ran before the async module load finished (which left
+  // the first module blank and every later one rendering the previous module).
   useEffect(() => {
-    if (!openModule || preview) return;
+    if (preview) return;
     let cancelled = false;
+
+    // No module loaded: unload whatever is currently in the scene.
+    if (!moduleData) {
+      controller.ui3DRenderer.clearModuleObjects?.();
+      controller.module = undefined as any;
+      return;
+    }
+
     setBuilding(true);
-    // Give the module loader a tick to populate ModuleSession.
     const run = async () => {
       try {
-        await buildSceneModule(controller);
-        if (!cancelled) {
+        const built = await buildSceneModule(controller);
+        if (!cancelled && built) {
           controller.ui3DRenderer.fitCameraToScene?.();
         }
       } finally {
@@ -138,7 +149,7 @@ export const SceneView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [openModule?.path, controller]);
+  }, [moduleData, preview, controller]);
 
   const canPlay = !!openModule;
 

@@ -688,6 +688,12 @@ export class UI3DRenderer extends EventListenerModel {
     this.processEventListener('onKeyUp', [event]);
   }
 
+  // Pointer-down state, used to tell a click (select) from a drag (orbit) so
+  // selection happens on mouse-up only.
+  pointerDownX: number = 0;
+  pointerDownY: number = 0;
+  pointerDownButton: number = 0;
+
   onMouseDown(event: MouseEvent) {
     this.processEventListener('onMouseDown', [event]);
     if(event.target != this.canvas){
@@ -702,28 +708,42 @@ export class UI3DRenderer extends EventListenerModel {
     KotOR.Mouse.Vector.x = ( (KotOR.Mouse.MouseX) / this.canvas.width ) * 2 - 1;
     KotOR.Mouse.Vector.y = - ( (KotOR.Mouse.MouseY) / this.canvas.height ) * 2 + 1;
 
-    if(KotOR.Mouse.ButtonState == KotOR.MouseState.LEFT && !this.transformControlsDragging){
-      this.raycaster.setFromCamera( KotOR.Mouse.Vector, this.camera );
-      const intersects = this.raycaster.intersectObjects( this.selectable.children, true );
-      if(intersects.length){
-        const closestIntersection = intersects[0];
-        const isVertexHelper = closestIntersection.object instanceof THREE.Mesh && 
-          closestIntersection.object.userData?.vertexIndex !== undefined;
-        
-        this.selectObject(closestIntersection.object);
-        // this.processEventListener('onSelect', [intersection]);
-      }else{
-        this.selectObject(undefined);
-        // this.processEventListener('onSelect', [undefined]);
-      }
-    }
+    // Record the press; object picking now runs on mouse-up (see onMouseUp), so
+    // a click+drag to orbit doesn't change the selection.
+    this.pointerDownX = event.pageX;
+    this.pointerDownY = event.pageY;
+    this.pointerDownButton = event.which;
   }
 
   onMouseUp(event: MouseEvent) {
     this.processEventListener('onMouseUp', [event]);
+
+    // Select on click-up only: if the pointer barely moved since mouse-down it's
+    // a click → run object picking; if it moved (a drag/orbit) leave selection.
+    if(this.pointerDownButton === KotOR.MouseState.LEFT && !this.transformControlsDragging && this.canvas){
+      const dx = event.pageX - this.pointerDownX;
+      const dy = event.pageY - this.pointerDownY;
+      const CLICK_THRESHOLD = 5;
+      if((dx * dx + dy * dy) <= (CLICK_THRESHOLD * CLICK_THRESHOLD)){
+        const offset = this.canvas.getBoundingClientRect();
+        const mx = event.pageX - offset.left;
+        const my = event.pageY - offset.top;
+        KotOR.Mouse.Vector.x = ( mx / this.canvas.width ) * 2 - 1;
+        KotOR.Mouse.Vector.y = - ( my / this.canvas.height ) * 2 + 1;
+        this.raycaster.setFromCamera( KotOR.Mouse.Vector, this.camera );
+        const intersects = this.raycaster.intersectObjects( this.selectable.children, true );
+        if(intersects.length){
+          this.selectObject(intersects[0].object);
+        }else{
+          this.selectObject(undefined);
+        }
+      }
+    }
+
     KotOR.Mouse.MouseDown = false;
     KotOR.Mouse.Dragging = false;
     KotOR.Mouse.ButtonState = KotOR.MouseState.NONE;
+    this.pointerDownButton = KotOR.MouseState.NONE;
   }
 
   onMouseMove(event: MouseEvent) {

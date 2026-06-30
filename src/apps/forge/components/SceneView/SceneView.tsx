@@ -131,6 +131,11 @@ export const SceneView: React.FC = () => {
       const ref = findComponentRef(controller.module?.area, gameObject);
       if (ref) {
         setSelection({ kind: ref.type as any, id: `${ref.type}:${ref.index}`, label, data: ref });
+        // Focus the orbit pivot on the clicked object so you can rotate around
+        // it (same as selecting it from the tree).
+        if (gameObject.container) {
+          controller.ui3DRenderer.lookAtObject?.(gameObject.container);
+        }
       } else {
         // Truly not a placed component (helper/leftover). Use a non-template kind
         // so the inspector doesn't try to load it as a template/file.

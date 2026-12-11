@@ -886,6 +886,9 @@ export class UI3DRenderer extends EventListenerModel {
         this.group[GroupType.SOUND].add(object);
         object.visible = this.visibilityState[ObjectType.SOUND];
         break;
+      case GroupType.STORE:
+        this.group[GroupType.STORE].add(object);
+        break;
       case GroupType.CAMERA:
         this.group[GroupType.CAMERA].add(object);
         break;
@@ -932,6 +935,9 @@ export class UI3DRenderer extends EventListenerModel {
         break;
       case GroupType.SOUND:
         this.group[GroupType.SOUND].remove(object);
+        break;
+      case GroupType.STORE:
+        this.group[GroupType.STORE].remove(object);
         break;
       case GroupType.CAMERA:
         this.group[GroupType.CAMERA].remove(object);

@@ -133,7 +133,7 @@ export class ForgeWaypoint extends ForgeGameObject {
     this.mapNoteEnabled = strt.getFieldByLabel('MapNoteEnabled').getValue() as boolean;
     this.tag = strt.getFieldByLabel('Tag').getValue() as string;
     this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
-    this.rotation.z = strt.getFieldByLabel('XOrientation').getValue() as number;
+    this.rotation.z = -Math.atan2(strt.getFieldByLabel('XOrientation').getValue(), strt.getFieldByLabel('YOrientation').getValue());
     this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
     this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
     this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;

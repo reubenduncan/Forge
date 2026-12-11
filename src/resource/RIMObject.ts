@@ -54,6 +54,34 @@ export class RIMObject {
 
   }
 
+  static build(resources: { resref: string; type: number; buffer: Uint8Array }[]) {
+    const headerSize = 120;
+    const entrySize = 32;
+    const dataStart = headerSize + entrySize * resources.length;
+    const length = resources.reduce((size, resource) => size + resource.buffer.length, dataStart);
+    const writer = new BinaryWriter(new Uint8Array(length));
+    writer.writeString("RIM V1.0");
+    writer.writeUInt32(0);
+    writer.writeUInt32(resources.length);
+    writer.writeUInt32(headerSize);
+    writer.writeBytes(new Uint8Array(headerSize - 20));
+    let offset = dataStart;
+    resources.forEach(({ resref, type, buffer }, id) => {
+      if (!resref.length || resref.length > 16 || /[^\x20-\x7e]/.test(resref)) {
+        throw new Error(`Invalid RIM resource name "${resref}".`);
+      }
+      writer.writeString(resref.padEnd(16, "\0"));
+      writer.writeUInt32(type);
+      writer.writeUInt32(id);
+      writer.writeUInt32(offset);
+      writer.writeUInt32(buffer.length);
+      offset += buffer.length;
+    });
+    resources.forEach(({ buffer }) => writer.writeBytes(buffer));
+    return writer.buffer;
+  }
+
+
   async load(): Promise<RIMObject> {
     try{
       if(!this.inMemory){
@@ -80,7 +108,7 @@ export class RIMObject {
     this.header.resourcesOffset = this.reader.readUInt32();
 
     //Enlarge the buffer to the include the entire structre up to the beginning of the file data block
-    this.rimDataOffset = (this.header.resourcesOffset + (this.header.resourceCount * 34));
+    this.rimDataOffset = (this.header.resourcesOffset + (this.header.resourceCount * 32));
     const header = new Uint8Array(buffer.slice(0, this.rimDataOffset));
     this.reader = new BinaryReader(header);
     this.reader.seek(this.header.resourcesOffset);
@@ -113,7 +141,7 @@ export class RIMObject {
     this.header.resourcesOffset = this.reader.readUInt32();
 
     //Enlarge the buffer to the include the entire structre up to the beginning of the file data block
-    this.rimDataOffset = (this.header.resourcesOffset + (this.header.resourceCount * 34));
+    this.rimDataOffset = (this.header.resourcesOffset + (this.header.resourceCount * 32));
     header = new Uint8Array(this.rimDataOffset);
     await GameFileSystem.read(fd, header, 0, this.rimDataOffset, 0);
     this.reader.reuse(header);
@@ -178,7 +206,7 @@ export class RIMObject {
     try {
       if(this.inMemory && this.buffer instanceof Uint8Array){
         const buffer = new Uint8Array(resource.size);
-        buffer.set(this.buffer.slice(resource.offset, resource.offset + (resource.size - 1)));
+        buffer.set(this.buffer.slice(resource.offset, resource.offset + resource.size));
         return buffer;
       }else{
         const fd = await this.getFileDescription();
@@ -236,7 +264,7 @@ export class RIMObject {
     }
     
     if(this.inMemory){
-      const buffer = new Uint8Array(this.buffer.slice(resource.offset, resource.offset + (resource.size - 1)));
+      const buffer = new Uint8Array(this.buffer.slice(resource.offset, resource.offset + resource.size));
       await GameFileSystem.writeFile(path.join(directory, resref+'.'+ResourceTypes.getKeyByValue(restype)), buffer);
       return buffer;
     }else{

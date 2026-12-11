@@ -59,6 +59,7 @@ const loadReactApplication = () => {
     throw new Error('Failed to load Forge profile context');
   }
 
+  KotOR.ApplicationProfile.GameKey = profileKey === "tsl" ? KotOR.GameEngineType.TSL : KotOR.GameEngineType.KOTOR;
   KotOR.ApplicationProfile.SetProfile(profile);
   KotOR.ApplicationProfile.InitEnvironment();
 

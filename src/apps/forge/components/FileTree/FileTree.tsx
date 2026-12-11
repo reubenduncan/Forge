@@ -1,3 +1,4 @@
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ChevronRight,
@@ -29,11 +30,17 @@ const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
   const setSelection = useForgeStore((s) => s.setSelection);
   const setOpenModule = useForgeStore((s) => s.setOpenModule);
 
-  const isModule = isModuleContainer(entry.ext);
+  const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
   const selected = selection?.id === entry.path;
 
   const onClick = () => {
     if (isModule) {
+      const active = useForgeStore.getState().openModule;
+      if (active?.path === entry.path) {
+        setSelection({ kind: "module", id: entry.path, label: active.name });
+        return;
+      }
+      if (ModuleSession.current?.dirty && !window.confirm("Open another module and discard unsaved scene edits?")) return;
       const name = entry.name.replace(/\.[^.]+$/, "");
       setOpenModule({
         path: entry.path,
@@ -138,7 +145,7 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth }) => {
   const setSelection = useForgeStore((s) => s.setSelection);
   const setOpenModule = useForgeStore((s) => s.setOpenModule);
 
-  const isModule = isModuleContainer(entry.ext);
+  const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
   const ext = entry.ext.toLowerCase();
   const archiveType = ext === "bif" ? "bif" : ext === "erf" ? "erf" : ext === "mod" ? "mod" : "rim";
 
@@ -166,6 +173,12 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth }) => {
 
   const handleRowClick = () => {
     if (isModule) {
+      const active = useForgeStore.getState().openModule;
+      if (active?.path === entry.path) {
+        setSelection({ kind: "module", id: entry.path, label: active.name });
+        return;
+      }
+      if (ModuleSession.current?.dirty && !window.confirm("Open another module and discard unsaved scene edits?")) return;
       const name = entry.name.replace(/\.[^.]+$/, "");
       setOpenModule({
         path: entry.path,

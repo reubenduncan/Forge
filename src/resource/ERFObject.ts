@@ -185,7 +185,7 @@ export class ERFObject {
     const buffer = new Uint8Array(resource.size);
 
     if(this.inMemory){
-      buffer.set(this.buffer.slice(resource.offset, resource.offset + (resource.size - 1)));
+      buffer.set(this.buffer.slice(resource.offset, resource.offset + resource.size));
       return buffer;
     }else{
       const fd = await this.getFileDescription();
@@ -231,7 +231,7 @@ export class ERFObject {
     }
     
     if(this.inMemory){
-        const buffer = new Uint8Array(this.buffer.slice(resource.offset, resource.offset + (resource.size - 1)));
+        const buffer = new Uint8Array(this.buffer.slice(resource.offset, resource.offset + resource.size));
       await GameFileSystem.writeFile(path.join(directory, resref+'.'+ResourceTypes.getKeyByValue(restype)), buffer);
       return buffer;
     }else{
@@ -289,8 +289,6 @@ export class ERFObject {
 
   getExportBuffer(){
 
-    let output = new BinaryWriter();
-
     let keyEleLen = 24;
     let resEleLen = 8;
     let locStringsLen = 0;
@@ -313,10 +311,11 @@ export class ERFObject {
       offset += this.resources[i].size;
     }
 
+    const output = new BinaryWriter(new Uint8Array(offset));
     output.writeString(this.header.fileType);
     output.writeString(this.header.fileVersion);
     output.writeUInt32(this.header.languageCount);
-    output.writeUInt32(this.header.localizedStringSize);
+    output.writeUInt32(locStringsLen);
     output.writeUInt32(this.header.entryCount);
     output.writeUInt32(this.header.offsetToLocalizedString);
     output.writeUInt32(this.header.offsetToKeyList);

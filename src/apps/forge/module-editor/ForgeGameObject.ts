@@ -12,6 +12,7 @@ export class ForgeGameObject extends EventListenerModel {
   uuid: string = crypto.randomUUID();
 
   area: ForgeArea;
+  sourceStruct?: KotOR.GFFStruct;
 
   position: THREE.Vector3 = new THREE.Vector3();
   rotation: THREE.Euler = new THREE.Euler();
@@ -51,7 +52,9 @@ export class ForgeGameObject extends EventListenerModel {
     if(buffer){
       const gff = new KotOR.GFFObject(buffer);
       this.blueprint = gff;
+      const resref = this.templateResRef;
       this.loadFromBlueprint();
+      this.templateResRef = resref;
     }
   }
 

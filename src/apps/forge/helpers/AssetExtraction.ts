@@ -47,7 +47,7 @@ export async function promptForDirectory(defaultName: string): Promise<ExportTar
 export async function fileExists(filename: string, target: ExportTarget): Promise<boolean> {
   if (target.type === 'electron') {
     return new Promise<boolean>((resolve) => {
-      fs.access(`${target.path}/${filename}`, (err) => resolve(!err));
+      fs.stat(path.join(target.path, filename), (err) => resolve(!err));
     });
   } else {
     try {
@@ -72,7 +72,9 @@ export async function writeFile(filename: string, buffer: Uint8Array, target: Ex
   if (target.type === 'electron') {
     const fullpath = path.join(target.path, filename);
     const dirpath = path.dirname(fullpath);
-    await fs.promises.mkdir(dirpath, { recursive: true });
+    await new Promise<void>((resolve, reject) => {
+      fs.mkdir(dirpath, { recursive: true }, err => err ? reject(err) : resolve());
+    });
     await new Promise<void>((resolve, reject) => {
       fs.writeFile(fullpath, buffer, (err) => {
         if (err) reject(err);

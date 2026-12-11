@@ -391,11 +391,9 @@ export class ForgeEncounter extends ForgeGameObject {
         }
       }
     }
-    this.rotation.z = strt.getFieldByLabel('XOrientation').getValue() as number;
+    this.templateResRef = strt.getFieldByLabel('TemplateResRef')?.getValue() ?? '';
     this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
-    this.rotation.z = strt.getFieldByLabel('YOrientation').getValue() as number;
     this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
-    this.rotation.z = strt.getFieldByLabel('ZOrientation').getValue() as number;
     this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
   }
 

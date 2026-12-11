@@ -1,3 +1,5 @@
+import { sceneObject, updateSceneTemplate } from "@/apps/forge/scene/sceneEditing";
+import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import React, { useState, useEffect, useMemo } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ForgeSelection } from "@/apps/forge/store/forgeStore";
@@ -38,11 +40,13 @@ interface FieldRowProps {
   def: FieldDef;
   struct: any;
   dynOptions?: DropdownOption[];
+  onChange?: () => void;
 }
 
-const FieldRow: React.FC<FieldRowProps> = ({ def, struct, dynOptions }) => {
+const FieldRow: React.FC<FieldRowProps> = ({ def, struct, dynOptions, onChange }) => {
   if (!struct?.getFieldByLabel) return null;
 
+  const [, rerender] = useState(0);
   const field = struct.getFieldByLabel(def.field);
   if (!field) return null;
 
@@ -56,7 +60,10 @@ const FieldRow: React.FC<FieldRowProps> = ({ def, struct, dynOptions }) => {
 
   const handleChange = (value: any) => {
     try {
+      if (gffType === KotOR.GFFDataType.RESREF && (typeof value !== "string" || !/^[a-z0-9_]{0,16}$/i.test(value))) return;
       field.setValue(value);
+      rerender(revision => revision + 1);
+      onChange?.();
     } catch (e) {
       console.warn("Failed to set field value:", def.field, value, e);
     }
@@ -198,6 +205,10 @@ interface Props {
 }
 
 export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
+  const playMode = useForgeStore(state => state.playMode);
+  const data = selection.data as { type?: string; index?: number };
+  const object = data?.type && typeof data.index === "number" ? sceneObject(data.type, data.index) : undefined;
+  const sharedTemplate = object?.blueprint.RootNode.getFields().length ? object.blueprint.RootNode : null;
   const [struct, setStruct] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -218,7 +229,9 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
       let loadError: string | null = null;
 
       // Case 1: Archive entry — load via archive provider
-      if (data?.isArchiveEntry === true) {
+      if (sharedTemplate) {
+        rootNode = sharedTemplate;
+      } else if (data?.isArchiveEntry === true) {
         try {
           const provider = getArchiveProvider();
           const buffer = await provider.readResource(data as ArchiveEntry);
@@ -312,7 +325,7 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
 
     load();
     return () => { cancelled = true; };
-  }, [selection.id, selection.data, schema]);
+  }, [sharedTemplate, selection.id, selection.data, schema]);
 
   if (loading) {
     return (
@@ -340,19 +353,25 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
 
   return (
     <>
+      {sharedTemplate && <div className="px-3 py-2 text-xs text-muted-foreground">
+        Template edits apply to all instances of this resource in the module.
+      </div>}
+      <fieldset disabled={playMode || (!!object && !sharedTemplate)}>
       {schema.categories.map((cat) => {
         const hasFields = cat.fields.some((f) => struct.hasField?.(f.field));
         if (!hasFields) return null;
         return (
           <Section key={cat.id} title={cat.label} defaultOpen={cat.id === "identity"}>
             {cat.fields.map((def) =>
-              struct.hasField(def.field) ? (
-                <FieldRow key={def.field} def={def} struct={struct} dynOptions={dynOptionsMap[def.field]} />
+              struct.hasField(def.field) && (!sharedTemplate || !["TemplateResRef", "ResRef"].includes(def.field)) ? (
+                <FieldRow key={def.field} def={def} struct={struct} dynOptions={dynOptionsMap[def.field]}
+                  onChange={sharedTemplate ? () => updateSceneTemplate(object) : undefined} />
               ) : null
             )}
           </Section>
         );
       })}
+      </fieldset>
       <TemplateModelPreview struct={struct} modelResref={modelResref} schema={schema} />
     </>
   );

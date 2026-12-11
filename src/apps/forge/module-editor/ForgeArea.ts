@@ -176,6 +176,7 @@ export class ForgeArea extends ForgeGameObject{
   miniGameList: ForgeMiniGame[] = [];
   placeables: ForgePlaceable[] = [];
   rooms: ForgeRoom[] = [];
+  originalRoomNames = new Set<string>();
   sounds: ForgeSound[] = [];
   stores: ForgeStore[] = [];
   triggers: ForgeTrigger[] = [];
@@ -288,9 +289,13 @@ export class ForgeArea extends ForgeGameObject{
       const envAudio = this.are.getFieldByLabel('EnvAudio', strt.getFields()).getValue();
       const ambientScale = this.are.getFieldByLabel('AmbientScale', strt.getFields()).getValue();
       const room = new ForgeRoom(roomName);
+      room.sourceStruct = strt;
+      room.setArea(this);
+      room.setContext(this.context);
       room.setAmbientScale(ambientScale);
       room.setEnvAudio(envAudio);
       this.rooms.push(room);
+      this.originalRoomNames.add(roomName);
     }
 
     this.shadowOpacity = this.are.getFieldByLabel('ShadowOpacity').getValue();
@@ -385,6 +390,10 @@ export class ForgeArea extends ForgeGameObject{
       }
     }
 
+    for (const instance of encounters?.childStructs ?? []) {
+      this.gitInstanceToForgeGameObject(instance, GroupType.ENCOUNTER);
+    }
+
     //Doors
     if(doors){
       for(let i = 0; i < doors.childStructs.length; i++ ){
@@ -460,20 +469,10 @@ export class ForgeArea extends ForgeGameObject{
       // Forge-first scene builder. Projects are scrapped, so there is no
       // ProjectFileSystem fallback here (it would throw with no project).
       if(this.layout){
-        //Resort the rooms based on the LYT file because it matches the walkmesh transition index numbers
-        let sortedRooms: ForgeRoom[] = [];
-        for(let i = 0; i < this.layout.rooms.length; i++){
-          let roomLYT = this.layout.rooms[i];
-          for(let r = 0; r != this.rooms.length; r++ ){
-            let room = this.rooms[r];
-            if(room.roomName.toLowerCase() == roomLYT.name.toLowerCase()){
-              room.position.copy(roomLYT.position);
-              sortedRooms.push(room);
-            }
-          }
+        for (const room of this.rooms) {
+          const layoutRoom = this.layout.rooms.find(entry => entry.name.toLowerCase() === room.roomName);
+          if (layoutRoom) room.position.copy(layoutRoom.position);
         }
-
-        this.rooms = sortedRooms;
 
         // for(let i = 0; i < this.layout.doorhooks.length; i++){
         //   let _doorHook = this.layout.doorhooks[i];
@@ -538,7 +537,7 @@ export class ForgeArea extends ForgeGameObject{
     this.objectTypeRegistry.set(objectType, { array, groupType, onAttach, onDetach });
   }
 
-  attachObject(object: ForgeGameObject){
+  attachObject(object: ForgeGameObject, index?: number){
     if(!object){ return; }
     object.setArea(this);
 
@@ -549,7 +548,7 @@ export class ForgeArea extends ForgeGameObject{
       const onAttach = registry.onAttach;
       this.context.addObjectToGroup(object.container, groupType);
       if(array){
-        this[array].push(object);
+        this[array].splice(index ?? this[array].length, 0, object);
       }
       object.setContext(this.context);
       if(typeof onAttach === 'function'){
@@ -645,6 +644,7 @@ export class ForgeArea extends ForgeGameObject{
     if(!object){
       return undefined;
     }
+    object.sourceStruct = instance;
     object.setGITInstance(instance);
     this.attachObject(object);
     return object;
@@ -698,6 +698,7 @@ export class ForgeArea extends ForgeGameObject{
    */
   async loadObjects(): Promise<void> {
     const groups: { array: ForgeGameObject[]; group: GroupType }[] = [
+      { array: this.cameras, group: GroupType.CAMERA },
       { array: this.doors, group: GroupType.DOOR },
       { array: this.placeables, group: GroupType.PLACEABLE },
       { array: this.triggers, group: GroupType.TRIGGER },

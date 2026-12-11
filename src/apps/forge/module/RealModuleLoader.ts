@@ -1,21 +1,9 @@
+import { readSceneFolder } from "./sceneFolder";
 import * as KotOR from "@/KotOR";
 import { ModuleData } from "@/apps/forge/module/moduleTypes";
 import { ModuleLoader, ModuleContainer } from "@/apps/forge/module/ModuleLoader";
-import { buildComponents, RawInstance, RawModuleLists } from "@/apps/forge/module/moduleParse";
-import { ModuleSession } from "@/apps/forge/module/ModuleSession";
-
-/** GIT list label per component type (verified against ModuleArea/ForgeArea). */
-const GIT_LIST_LABELS: Record<string, string> = {
-  creature: "Creature List",
-  door: "Door List",
-  placeable: "Placeable List",
-  trigger: "TriggerList",
-  encounter: "Encounter List",
-  waypoint: "WaypointList",
-  sound: "SoundList",
-  store: "StoreList",
-  camera: "CameraList",
-};
+import { buildComponents, RawInstance } from "@/apps/forge/module/moduleParse";
+import { GIT_LIST_LABELS, ModuleSession } from "@/apps/forge/module/ModuleSession";
 
 function strField(struct: any, label: string): string | undefined {
   try {
@@ -59,7 +47,7 @@ function readRooms(are: any): string[] {
     const structs = are.getFieldByLabel("Rooms")?.childStructs ?? [];
     for (const s of structs) {
       const name = strField(s, "RoomName");
-      if (name) out.push(name);
+      out.push(name ?? "");
     }
   } catch (e) {
     console.warn("RealModuleLoader: failed reading rooms", e);
@@ -67,50 +55,47 @@ function readRooms(are: any): string[] {
   return out;
 }
 
-/** Returns the first archive resource of a given resource type. */
-function firstOfType(archive: any, resType: number): any {
-  return (archive.resources || []).find((r: any) => r.resType === resType);
+export function readModuleComponents(are: KotOR.GFFObject, git: KotOR.GFFObject) {
+  return buildComponents({
+    room: readRooms(are),
+    ...Object.fromEntries(Object.entries(GIT_LIST_LABELS).map(([type, label]) =>
+      [type, readInstances(git, label, type === "camera")])),
+  });
 }
 
 export class RealModuleLoader implements ModuleLoader {
   async load(
     modulePath: string,
     name: string,
-    container: ModuleContainer
+    container: ModuleContainer,
+    signal?: AbortSignal,
+    directoryHandle?: FileSystemDirectoryHandle
   ): Promise<ModuleData> {
-    const buffer = await KotOR.GameFileSystem.readFile(modulePath);
+    const folder = container === "folder" ? await readSceneFolder(modulePath, directoryHandle) : undefined;
+    let archive = folder?.archive as KotOR.RIMObject | KotOR.ERFObject | undefined;
+    if (!archive) {
+      const buffer = await KotOR.GameFileSystem.readFile(modulePath);
+      archive = container === "rim" ? new KotOR.RIMObject(buffer) : new KotOR.ERFObject(buffer);
+      await archive.load();
+    }
+    if (folder) {
+      const candidate = folder.name ?? name;
+      name = typeof candidate === "string" && /^[a-z0-9_]{1,16}$/i.test(candidate) ? candidate : folder.area;
+    }
 
-    const archive: any =
-      container === "rim"
-        ? new (KotOR as any).RIMObject(buffer)
-        : new (KotOR as any).ERFObject(buffer);
-    await archive.load();
-
-    const RT = (KotOR as any).ResourceTypes;
-
+    const RT = KotOR.ResourceTypes;
+    const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
     const readGFF = async (resType: number) => {
-      const res = firstOfType(archive, resType);
+      const res = entries.find(entry => entry.resType === resType && (!folder ||
+        entry.resRef === (resType === RT.ifo ? "module" : folder.area)));
       if (!res) return undefined;
-      const buf = await archive.getResourceBuffer(res);
-      return { gff: new (KotOR as any).GFFObject(buf), resref: res.resRef as string };
+      const buf = await archive.getResourceBufferByResRef(res.resRef, resType);
+      return { gff: new KotOR.GFFObject(buf), resref: res.resRef };
     };
 
     const ifo = await readGFF(RT.ifo);
     const are = await readGFF(RT.are);
     const git = await readGFF(RT.git);
-
-    const raw: RawModuleLists = {
-      room: are ? readRooms(are.gff) : [],
-      creature: git ? readInstances(git.gff, GIT_LIST_LABELS.creature) : [],
-      door: git ? readInstances(git.gff, GIT_LIST_LABELS.door) : [],
-      placeable: git ? readInstances(git.gff, GIT_LIST_LABELS.placeable) : [],
-      trigger: git ? readInstances(git.gff, GIT_LIST_LABELS.trigger) : [],
-      encounter: git ? readInstances(git.gff, GIT_LIST_LABELS.encounter) : [],
-      waypoint: git ? readInstances(git.gff, GIT_LIST_LABELS.waypoint) : [],
-      sound: git ? readInstances(git.gff, GIT_LIST_LABELS.sound) : [],
-      store: git ? readInstances(git.gff, GIT_LIST_LABELS.store) : [],
-      camera: git ? readInstances(git.gff, GIT_LIST_LABELS.camera, true) : [],
-    };
 
     const data: ModuleData = {
       name,
@@ -118,18 +103,19 @@ export class RealModuleLoader implements ModuleLoader {
       ifoResref: ifo?.resref,
       areResref: are?.resref,
       gitResref: git?.resref,
-      components: buildComponents(raw),
+      components: readModuleComponents(are?.gff, git?.gff),
     };
 
-    ModuleSession.set(
-      new ModuleSession(data, {
-        archive,
-        ifo: ifo?.gff,
-        are: are?.gff,
-        git: git?.gff,
-      })
-    );
-
+    signal?.throwIfAborted();
+    ModuleSession.set(new ModuleSession(data, {
+      archive,
+      modulePath,
+      archives: folder?.archives,
+      dialogueArchive: folder?.dialogueArchive,
+      ifo: ifo?.gff,
+      are: are?.gff,
+      git: git?.gff,
+    }));
     return data;
   }
 }

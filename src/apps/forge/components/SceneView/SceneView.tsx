@@ -1,3 +1,6 @@
+import { SceneHistoryControls } from "./SceneHistoryControls";
+import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
+import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Play,
@@ -5,7 +8,6 @@ import {
   MousePointer2,
   Move3d,
   Rotate3d,
-  Scale3d,
   Maximize,
   Loader2,
 } from "lucide-react";
@@ -24,6 +26,8 @@ import {
   TabModuleEditorControlMode,
 } from "@/apps/forge/states/tabs/TabModuleEditorState";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
+import { beginTransformEdit, beginVertexEdit, removeSceneObject, rotationAxes, syncSceneTransform } from "@/apps/forge/scene/sceneEditing";
 import { buildSceneModule } from "@/apps/forge/scene/sceneModule";
 import { startPlay, stopPlay } from "@/apps/forge/scene/playController";
 import { isPreviewMode } from "@/apps/forge/fs/provider";
@@ -36,7 +40,6 @@ const TOOLS: {
   { mode: TabModuleEditorControlMode.SELECT, label: "Select", icon: MousePointer2 },
   { mode: TabModuleEditorControlMode.TRANSFORM_CONTROL, label: "Move", icon: Move3d },
   { mode: TabModuleEditorControlMode.ROTATE_CONTROL, label: "Rotate", icon: Rotate3d },
-  { mode: TabModuleEditorControlMode.SCALE_CONTROL, label: "Scale", icon: Scale3d },
 ];
 
 /** Component type -> ForgeArea array name. */
@@ -86,6 +89,8 @@ export const SceneView: React.FC = () => {
     controller.controlMode
   );
   const [building, setBuilding] = useState(false);
+  const [sceneError, setSceneError] = useState<string | null>(null);
+  const sceneQueue = useRef(Promise.resolve());
   const [playError, setPlayError] = useState<string | null>(null);
   const playViewportRef = useRef<HTMLDivElement>(null);
   const preview = isPreviewMode();
@@ -118,6 +123,9 @@ export const SceneView: React.FC = () => {
       if (!gameObject) {
         setSelection(null);
         return;
+      }
+      if (controller.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL && !rotationAxes(gameObject).length) {
+        controller.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
       }
       const label =
         gameObject.templateResRef ||
@@ -152,17 +160,104 @@ export const SceneView: React.FC = () => {
     return () => controller.removeEventListener("onSelectionChanged", onSel);
   }, [controller, setSelection]);
 
+  useEffect(() => {
+    const renderer = controller.ui3DRenderer;
+    let finish: (() => void) | undefined;
+    const begin = () => {
+      const controls = renderer.transformControls;
+      const object = controller.selectedGameObject;
+      const target = controls.object;
+      finish = undefined;
+      if (target && controls.mode === "translate") {
+        const owner = target.userData.forgeGameObject;
+        const index = target.userData.vertexIndex;
+        if (typeof index === "number" && (owner instanceof ForgeTrigger || owner instanceof ForgeEncounter)) {
+          finish = beginVertexEdit(owner, index);
+          return;
+        }
+      }
+      if (!object || target !== object.container) return;
+      if (controls.mode === "translate" || (controls.mode === "rotate" && rotationAxes(object).length)) {
+        finish = beginTransformEdit(object, controls.mode);
+      }
+    };
+    const end = () => {
+      finish?.();
+      finish = undefined;
+    };
+    const onChange = () => {
+      const object = controller.selectedGameObject;
+      const controls = renderer.transformControls;
+      if (finish && object && controls.object === object.container) {
+        syncSceneTransform(object, controls.mode === "translate", controls.mode === "rotate");
+      }
+    };
+    let controls: typeof renderer.transformControls;
+    const detach = () => {
+      controls?.removeEventListener("mouseDown", begin);
+      controls?.removeEventListener("objectChange", onChange);
+      controls?.removeEventListener("mouseUp", end);
+    };
+    const attach = () => {
+      detach();
+      controls = renderer.transformControls;
+      controls?.addEventListener("mouseDown", begin);
+      controls?.addEventListener("objectChange", onChange);
+      controls?.addEventListener("mouseUp", end);
+    };
+    attach();
+    renderer.addEventListener("onCanvasAttached", attach);
+    return () => {
+      renderer.removeEventListener("onCanvasAttached", attach);
+      detach();
+    };
+  }, [controller]);
+
+  useEffect(() => {
+    if (preview || playMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || controller.ui3DRenderer.transformControls?.dragging ||
+        (event.target as HTMLElement)?.closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
+        const history = ModuleSession.current?.history;
+        if (!history) return;
+        event.preventDefault();
+        if (key === "y" || event.shiftKey) history.redo();
+        else history.undo();
+      } else if (key === "delete" && controller.selectedGameObject?.sourceStruct) {
+        event.preventDefault();
+        removeSceneObject(controller.selectedGameObject);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [controller, preview, playMode]);
+
   // Bridge store selection -> 3D (so selecting in the tree selects in the scene).
   useEffect(() => {
     if (preview) return;
     const data: any = selection?.data;
-    if (!data || typeof data.index !== "number" || typeof data.type !== "string") return;
+    if (!data || typeof data.index !== "number" || typeof data.type !== "string") {
+      if (controller.selectedGameObject) {
+        suppressSelSync.current = true;
+        try {
+          controller.selectGameObject(undefined);
+        } finally {
+          suppressSelSync.current = false;
+        }
+      }
+      return;
+    }
     const area: any = controller.module?.area;
     const arr = area?.[`${data.type}s`] as any[] | undefined;
     const obj = Array.isArray(arr) ? arr[data.index] : undefined;
     if (obj && obj !== controller.selectedGameObject) {
       suppressSelSync.current = true;
       try {
+        if (controller.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL && !rotationAxes(obj).length) {
+          controller.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
+        }
         controller.selectGameObject(obj);
         controller.ui3DRenderer.lookAtObject?.(obj.container);
       } catch (e) {
@@ -194,39 +289,38 @@ export const SceneView: React.FC = () => {
     }
   }, [playMode, openModule?.path, preview, controller]);
 
-  // Build the module scene once the loader has populated ModuleSession (signalled
-  // by moduleData changing). Keying off moduleData — not openModule — avoids the
-  // race where this effect ran before the async module load finished (which left
-  // the first module blank and every later one rendering the previous module).
   useEffect(() => {
     if (preview) return;
     let cancelled = false;
-
-    // No module loaded: unload whatever is currently in the scene.
-    if (!moduleData) {
-      controller.ui3DRenderer.clearModuleObjects?.();
-      controller.module = undefined as any;
-      return;
-    }
-
-    setBuilding(true);
-    const run = async () => {
-      try {
-        const built = await buildSceneModule(controller);
-        if (!cancelled && built) {
-          controller.ui3DRenderer.fitCameraToScene?.();
-        }
-      } finally {
-        if (!cancelled) setBuilding(false);
+    const session = ModuleSession.current;
+    if (moduleData && controller.module?.area?.git && controller.module.area.git === session?.payload.git) return;
+    setBuilding(!!moduleData);
+    setSceneError(null);
+    sceneQueue.current = sceneQueue.current.then(async () => {
+      if (cancelled) return;
+      if (!moduleData) {
+        controller.ui3DRenderer.clearModuleObjects();
+        controller.module = undefined;
+        return;
       }
-    };
-    run();
-    return () => {
-      cancelled = true;
-    };
+      if (session !== ModuleSession.current) return;
+      const built = await buildSceneModule(controller);
+      if (cancelled) return;
+      if (built) {
+        controller.ui3DRenderer.fitCameraToScene();
+      } else {
+        setSceneError("Could not load this module’s area into the scene.");
+      }
+    }).catch(error => {
+      console.error("Forge could not load the scene", error);
+      if (!cancelled) setSceneError(String(error));
+    }).finally(() => {
+      if (!cancelled) setBuilding(false);
+    });
+    return () => { cancelled = true; };
   }, [moduleData, preview, controller]);
 
-  const canPlay = !!openModule;
+  const canPlay = !!openModule && openModule.container !== "folder";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-black">
@@ -244,10 +338,13 @@ export const SceneView: React.FC = () => {
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : "Open a module first"}
+            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : openModule?.container === "folder" ? "Build the scene to play it in the game" : "Open a module first"}
           </TooltipContent>
         </Tooltip>
 
+        <Separator orientation="vertical" className="mx-1 h-5" />
+
+        <SceneHistoryControls />
         <Separator orientation="vertical" className="mx-1 h-5" />
 
         {/* Transform tools */}
@@ -259,6 +356,8 @@ export const SceneView: React.FC = () => {
                 <Button
                   size="icon-sm"
                   variant={controlMode === t.mode ? "secondary" : "ghost"}
+                  disabled={t.mode === TabModuleEditorControlMode.ROTATE_CONTROL &&
+                    (!controller.selectedGameObject || !rotationAxes(controller.selectedGameObject).length)}
                   onClick={() => controller.setControlMode(t.mode)}
                 >
                   <Icon />
@@ -290,13 +389,16 @@ export const SceneView: React.FC = () => {
           </span>
         )}
         <span className="ml-auto text-xs text-muted-foreground">
-          {openModule ? openModule.name : "No module"}
+          {moduleData?.name ?? openModule?.name ?? "No module"}
         </span>
       </div>
 
       {/* 3D viewport */}
       <div className={cn("relative min-h-0 flex-1", playMode && "hidden")}>
         <UI3DRendererView context={controller.ui3DRenderer} />
+        {sceneError && <div role="alert" className="absolute bottom-2 left-2 rounded bg-background p-2 text-xs text-destructive">
+          {sceneError}
+        </div>}
         {!openModule && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="rounded-md bg-black/40 px-3 py-1.5 text-xs text-muted-foreground">

@@ -224,7 +224,7 @@ export class ForgeState {
   static async VerifyGameDirectory(onVerified: Function, onError: Function){
     if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
       // let validated = await KotOR.GameFileSystem.validateDirectory(KotOR.ApplicationProfile.rootDirectory);
-      if(await KotOR.GameFileSystem.exists('chitin.key')){
+      if(KotOR.ApplicationProfile.directory && await KotOR.GameFileSystem.exists('chitin.key')){
         onVerified();
       }else{
         try{

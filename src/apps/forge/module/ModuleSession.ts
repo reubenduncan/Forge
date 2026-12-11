@@ -1,4 +1,24 @@
+import { SceneHistory } from "@/apps/forge/scene/SceneHistory";
+import type { GFFObject } from "@/resource/GFFObject";
 import type { ModuleData } from "@/apps/forge/module/moduleTypes";
+
+interface EditedResource {
+  resref: string;
+  type: number;
+  gff: GFFObject;
+}
+
+export const GIT_LIST_LABELS: Record<string, string> = {
+  creature: "Creature List",
+  door: "Door List",
+  placeable: "Placeable List",
+  trigger: "TriggerList",
+  encounter: "Encounter List",
+  waypoint: "WaypointList",
+  sound: "SoundList",
+  store: "StoreList",
+  camera: "CameraList",
+};
 
 /**
  * Holds the live, in-memory state for the currently open module: the parsed
@@ -13,6 +33,10 @@ export class ModuleSession {
   static current: ModuleSession | null = null;
 
   data: ModuleData;
+  revision = 0;
+  history = new SceneHistory(() => { this.revision++; });
+  savedRevision = 0;
+  editedResources = new Map<string, EditedResource>();
   /** Engine objects: { archive, ifo, are, git } — see RealModuleLoader. */
   payload: any;
 
@@ -21,18 +45,9 @@ export class ModuleSession {
     this.payload = payload;
   }
 
-  /** GIT list labels per component type (duck-typed; no engine import here). */
-  private static GIT_LABELS: Record<string, string> = {
-    creature: "Creature List",
-    door: "Door List",
-    placeable: "Placeable List",
-    trigger: "TriggerList",
-    encounter: "Encounter List",
-    waypoint: "WaypointList",
-    sound: "SoundList",
-    store: "StoreList",
-    camera: "CameraList",
-  };
+  get dirty() {
+    return this.revision !== this.savedRevision;
+  }
 
   /** Returns the engine GFFObject for a module-level resource, if loaded. */
   getModuleGFF(kind: "ifo" | "are" | "git"): any | undefined {
@@ -51,7 +66,7 @@ export class ModuleSession {
         if (!are?.RootNode?.hasField?.("Rooms")) return undefined;
         return are.getFieldByLabel("Rooms")?.childStructs?.[index];
       }
-      const label = ModuleSession.GIT_LABELS[type];
+      const label = GIT_LIST_LABELS[type];
       const git = this.payload?.git;
       if (!label || !git?.RootNode?.hasField?.(label)) return undefined;
       return git.getFieldByLabel(label)?.childStructs?.[index];

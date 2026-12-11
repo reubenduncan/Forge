@@ -1,3 +1,4 @@
+import { GroupType } from "@/apps/forge/UI3DRenderer";
 import { ForgeGameObject } from "@/apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@/apps/forge/KotOR";
 import * as THREE from "three";
@@ -38,12 +39,19 @@ export class ForgeCamera extends ForgeGameObject {
 
     //@ts-ignore
     this.perspectiveCamera.position.copy(this.position);
+    this.perspectiveCamera.position.z += this.height;
+    this.perspectiveCamera.updateMatrixWorld(true);
     //@ts-ignore
     // this.perspectiveCamera.quaternion.copy(this.quaternion);
 
     this.cameraHelper = new THREE.CameraHelper(this.perspectiveCamera);
-    this.context.scene.add(this.perspectiveCamera);
-    this.context.scene.add(this.cameraHelper);
+    this.cameraHelper.userData.forgeGameObject = this;
+    this.context.addObjectToGroup(this.cameraHelper, GroupType.CAMERA);
+    const marker = new THREE.Mesh(
+      new THREE.BoxGeometry(0.25, 0.25, 0.25),
+      new THREE.MeshBasicMaterial({ color: 0xffaa44, wireframe: true }),
+    );
+    this.container.add(marker);
     this.updateBoundingBox();
   }
 

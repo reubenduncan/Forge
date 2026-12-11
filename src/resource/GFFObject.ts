@@ -605,8 +605,7 @@ export class GFFObject {
       const field = this.exportedFields[i];
       switch(field.getType()){
         case GFFDataType.LIST:
-          if(field.getChildStructs().length > 0)
-            listIndicesSize += 4 + field.getChildStructs().length * 4;
+          listIndicesSize += 4 + field.getChildStructs().length * 4;
           break;
         case GFFDataType.CEXOLOCSTRING:{
           fieldDataSize += 12;
@@ -856,18 +855,14 @@ export class GFFObject {
             this.BWFields.writeUInt32(this.BWFieldData.position);
             this.BWFieldData.writeBytes(field.data);
             break;
-          case GFFDataType.LIST:
-            if (field.getChildStructs().length == 0){
-              this.BWFields.writeUInt32(0xFFFFFFFF);
-            }
-            else {
-              this.BWFields.writeUInt32(this.BWListIndicies.position);
-              this.BWListIndicies.writeUInt32(field.getChildStructs().length);
-              for(let i = 0; i < field.getChildStructs().length; i++){
-                this.BWListIndicies.writeUInt32(field.getChildStructs()[i].index);
-              }
-            }
+          case GFFDataType.LIST: {
+            const children = field.getChildStructs();
+            // Odyssey reads a count at this offset even when the list is empty.
+            this.BWFields.writeUInt32(this.BWListIndicies.position);
+            this.BWListIndicies.writeUInt32(children.length);
+            for (const child of children) this.BWListIndicies.writeUInt32(child.index);
             break;
+          }
           case GFFDataType.ORIENTATION:
             //Export the Orientation data to the FieldData block and record the offset with the field
             this.BWFields.writeUInt32(this.BWFieldData.position);

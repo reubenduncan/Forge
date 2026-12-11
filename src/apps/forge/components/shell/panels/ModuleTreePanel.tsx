@@ -5,11 +5,11 @@ import { useForgeStore } from "@/apps/forge/store/forgeStore";
 
 /** Module component tree dock (left, bottom). */
 export const ModuleTreePanel: React.FC = () => {
-  const openModule = useForgeStore((s) => s.openModule);
+  const moduleName = useForgeStore((s) => s.moduleData?.name ?? s.openModule?.name);
 
   return (
     <PanelSection
-      title={openModule ? `Module · ${openModule.name}` : "Module"}
+      title={moduleName ? `Module · ${moduleName}` : "Module"}
       bodyClassName="forge-scroll"
     >
       <ModuleTree />

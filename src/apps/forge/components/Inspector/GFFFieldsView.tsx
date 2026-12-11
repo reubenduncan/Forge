@@ -58,7 +58,69 @@ const TYPE_NAME: Record<number, string> = {
   [DT.VECTOR]: "vector",
 };
 
-const FieldRow: React.FC<{ field: any; depth: number }> = ({ field, depth }) => {
+interface FieldEditing {
+  allows?: (field: KotOR.GFFField, depth: number) => boolean;
+  changed: (field: KotOR.GFFField) => void;
+}
+
+const numberRanges = new Map<number, [number, number]>([
+  [DT.BYTE, [0, 255]],
+  [DT.WORD, [0, 65535]],
+  [DT.SHORT, [-32768, 32767]],
+  [DT.INT, [-2147483648, 2147483647]],
+  [DT.DWORD, [0, 4294967295]],
+]);
+
+function ScalarEditor({ field, changed }: { field: KotOR.GFFField; changed: FieldEditing["changed"] }) {
+  const type = field.getType();
+  const label = field.getLabel();
+  const range = numberRanges.get(type);
+  const numeric = !!range || type === DT.FLOAT || type === DT.DOUBLE;
+  const local = type === DT.CEXOLOCSTRING;
+  const read = () => {
+    try {
+      return String(field.getValue() ?? "");
+    } catch {
+      return "";
+    }
+  };
+  if (!numeric && !local && type !== DT.CEXOSTRING && type !== DT.RESREF && type !== DT.CHAR) {
+    return <>{formatScalar(field)}</>;
+  }
+  return <input
+    aria-label={label}
+    className="w-full min-w-0 rounded border border-border bg-background px-1"
+    type={numeric ? "number" : "text"}
+    min={range?.[0]}
+    max={range?.[1]}
+    step={range ? 1 : "any"}
+    maxLength={type === DT.RESREF ? 16 : type === DT.CHAR ? 1 : undefined}
+    defaultValue={read()}
+    onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+    onBlur={event => {
+      const input = event.currentTarget;
+      const old = read();
+      if (input.value === String(old ?? "")) return;
+      if (!input.validity.valid || (numeric && !Number.isFinite(input.valueAsNumber)) ||
+        (type === DT.RESREF && !/^[a-z0-9_]*$/i.test(input.value))) {
+        input.value = String(old ?? "");
+        return;
+      }
+      if (local) {
+        const text = field.getCExoLocString();
+        const first = text.getString();
+        text.setRESREF(-1);
+        if (first) first.str = input.value;
+        else text.addSubString(input.value);
+      } else {
+        field.setValue(numeric ? input.valueAsNumber : input.value);
+      }
+      changed(field);
+    }}
+  />;
+}
+
+const FieldRow: React.FC<{ field: KotOR.GFFField; depth: number; editing?: FieldEditing }> = ({ field, depth, editing }) => {
   const [open, setOpen] = useState(false);
   const type = field.getType();
   const label = field.getLabel();
@@ -88,9 +150,9 @@ const FieldRow: React.FC<{ field: any; depth: number }> = ({ field, depth }) => 
         {open &&
           (isList
             ? children.map((child, i) => (
-                <StructFields key={i} struct={child} depth={depth + 1} prefix={`[${i}]`} />
+                <StructFields key={i} struct={child} depth={depth + 1} editing={editing} prefix={`[${i}]`} />
               ))
-            : children[0] && <StructFields struct={children[0]} depth={depth + 1} />)}
+            : children[0] && <StructFields struct={children[0]} depth={depth + 1} editing={editing} />)}
       </>
     );
   }
@@ -106,16 +168,19 @@ const FieldRow: React.FC<{ field: any; depth: number }> = ({ field, depth }) => 
         {label}
       </span>
       <span className="flex-1 break-all font-mono text-foreground/90">
-        {formatScalar(field)}
+        {editing && (editing.allows?.(field, depth) ?? true)
+          ? <ScalarEditor field={field} changed={editing.changed} />
+          : formatScalar(field)}
       </span>
     </div>
   );
 };
 
-const StructFields: React.FC<{ struct: any; depth: number; prefix?: string }> = ({
+const StructFields: React.FC<{ struct: any; depth: number; prefix?: string; editing?: FieldEditing }> = ({
   struct,
   depth,
   prefix,
+  editing,
 }) => {
   const fields: any[] = struct?.getFields?.() ?? [];
   return (
@@ -129,16 +194,17 @@ const StructFields: React.FC<{ struct: any; depth: number; prefix?: string }> = 
         </div>
       )}
       {fields.map((f, i) => (
-        <FieldRow key={`${f.getLabel?.()}:${i}`} field={f} depth={depth} />
+        <FieldRow key={`${f.getLabel?.()}:${i}`} field={f} depth={depth} editing={editing} />
       ))}
     </>
   );
 };
 
 /** Read-only recursive property grid for a GFF struct (e.g. .ifo/.are/instance). */
-export const GFFFieldsView: React.FC<{ struct: any; className?: string }> = ({
+export const GFFFieldsView: React.FC<{ struct: any; className?: string; editing?: FieldEditing }> = ({
   struct,
   className,
+  editing,
 }) => {
   if (!struct?.getFields) {
     return (
@@ -147,7 +213,7 @@ export const GFFFieldsView: React.FC<{ struct: any; className?: string }> = ({
   }
   return (
     <div className={cn("py-1", className)}>
-      <StructFields struct={struct} depth={0} />
+      <StructFields struct={struct} depth={0} editing={editing} />
     </div>
   );
 };

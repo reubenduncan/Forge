@@ -1,6 +1,5 @@
 import React from "react";
 import type { FieldDef } from "@/apps/forge/components/Inspector/template/Schema";
-import * as KotOR from "@/KotOR";
 
 interface Props {
   def: FieldDef;
@@ -17,7 +16,10 @@ export const LocStringField: React.FC<Props> = ({ def, value, onChange }) => {
       onChange={(e) => {
         const v = value;
         if (v?.addSubString && typeof v.addSubString === "function") {
-          v.addSubString(e.target.value);
+          v.setRESREF(-1);
+          const first = v.getString();
+          if (first) first.str = e.target.value;
+          else v.addSubString(e.target.value);
         }
         onChange(v);
       }}

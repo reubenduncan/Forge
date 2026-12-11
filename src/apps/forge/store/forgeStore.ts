@@ -1,3 +1,4 @@
+import type { ModuleContainer } from "@/apps/forge/module/ModuleLoader";
 import { create } from "zustand";
 import type { ModuleData } from "@/apps/forge/module/moduleTypes";
 
@@ -50,7 +51,8 @@ export interface OpenModuleInfo {
   /** Module resref (filename without extension), used by GameState.LoadModule. */
   name: string;
   /** Source container type. */
-  container: "mod" | "rim";
+  container: ModuleContainer;
+  directoryHandle?: FileSystemDirectoryHandle;
 }
 
 export interface ForgeStore {

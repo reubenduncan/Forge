@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useReducer, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, Box, Image, Layers, Users, DoorOpen, Package, Swords, Volume2, Store, AlertTriangle, MapPin, Loader2 } from "lucide-react";
 import { cn } from "@/apps/forge/ui/lib/utils";
 import { useForgeStore, ForgeSelection } from "@/apps/forge/store/forgeStore";
@@ -8,6 +8,15 @@ import { TemplateEditor } from "@/apps/forge/components/Inspector/template/Templ
 import { TEMPLATE_SCHEMAS } from "@/apps/forge/components/Inspector/template/schemas";
 import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
 import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
+import { SceneTransform } from "./SceneTransform";
+import { ScenePlacement } from "./ScenePlacement";
+import { getSceneController } from "@/apps/forge/scene/sceneController";
+import { refreshComponents, removeSceneObject, sceneObject, syncSceneTransform, updateSceneLighting } from "@/apps/forge/scene/sceneEditing";
+import { resourceKey } from "@/apps/forge/module/moduleExport";
+import { ForgeCamera } from "@/apps/forge/module-editor/ForgeCamera";
+import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
+import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
+import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
 import * as KotOR from "@/KotOR";
 
 const Section: React.FC<{
@@ -54,7 +63,15 @@ const Header: React.FC<{ icon: React.ReactNode; title: string; subtitle?: string
 /** Right-hand inspector. Routes by selection kind and reads from ModuleSession. */
 export const Inspector: React.FC = () => {
   const selection = useForgeStore((s) => s.selection);
+  const playMode = useForgeStore((s) => s.playMode);
   const moduleData = useForgeStore((s) => s.moduleData);
+
+  const [, sceneLoaded] = useReducer(n => n + 1, 0);
+  useEffect(() => {
+    const controller = getSceneController();
+    controller.addEventListener("onModuleLoaded", sceneLoaded);
+    return () => controller.removeEventListener("onModuleLoaded", sceneLoaded);
+  }, []);
 
   if (!selection) {
     return (
@@ -69,8 +86,15 @@ export const Inspector: React.FC = () => {
   // --- Archive resource (inside a .bif / .mod / .rim / .erf) ---
   // Check before template routing so archive entries always load via ArchiveResourceView
   if ((selection.data as any)?.isArchiveEntry === true) {
-    return <ArchiveResourceView selection={selection} />;
+    return <ArchiveResourceView key={selection.id} selection={selection} />;
   }
+
+  const instance = selection.data as { type?: string; index?: number };
+  const object = instance?.type && typeof instance.index === "number"
+    ? sceneObject(instance.type, instance.index)
+    : undefined;
+  const instanceFields = object?.sourceStruct;
+  const canEditModule = !!session?.payload?.git && !playMode;
 
   // --- Template-kind routing (creature, door, placeable, item, etc.) ---
   const TEMPLATE_KINDS = new Set(["creature", "door", "placeable", "item", "trigger", "waypoint", "sound", "store", "encounter"]);
@@ -91,6 +115,13 @@ export const Inspector: React.FC = () => {
       <div className="flex h-full flex-col forge-scroll">
         <Header icon={icon} title={selection.label || selection.id} subtitle={schema?.label ?? selection.kind} />
         <div className="flex-1 overflow-auto">
+          {object && !playMode && <Section title="Transform">
+            <SceneTransform key={object.uuid} object={object} />
+            <RemoveObject object={object} />
+          </Section>}
+          {instanceFields && <Section title="Instance" defaultOpen={false}>
+            <InstanceFields object={object} />
+          </Section>}
           {schema ? (
             <TemplateEditor selection={selection} schema={schema} />
           ) : (
@@ -111,17 +142,27 @@ export const Inspector: React.FC = () => {
     const data = moduleData;
     return (
       <div className="h-full overflow-auto forge-scroll">
-        <Header icon={<Layers className="h-4 w-4" />} title={selection.label || "Module"} subtitle="Module" />
+        <Header icon={<Layers className="h-4 w-4" />} title={moduleData?.name ?? selection.label ?? "Module"} subtitle="Module" />
         {(ifo || are) ? (
           <>
+            {canEditModule && <Section title="Add Object"><ScenePlacement /></Section>}
             {ifo && (
               <Section title="Module Info (.ifo)">
-                <GFFFieldsView struct={ifo.RootNode} />
+                <GFFFieldsView struct={ifo.RootNode} editing={canEditModule ? {
+                  allows: (field, depth) => depth === 0 && field.getLabel() !== "Mod_Entry_Area",
+                  changed: () => { session.revision++; },
+                } : undefined} />
               </Section>
             )}
             {are && (
               <Section title="Area (.are)" defaultOpen={false}>
-                <GFFFieldsView struct={are.RootNode} />
+                <GFFFieldsView struct={are.RootNode} editing={canEditModule ? {
+                  allows: (field, depth) => depth === 0 && field.getLabel() !== "ID",
+                  changed: () => {
+                    session.revision++;
+                    updateSceneLighting(are);
+                  },
+                } : undefined} />
               </Section>
             )}
           </>
@@ -151,9 +192,13 @@ export const Inspector: React.FC = () => {
     return (
       <div className="h-full overflow-auto forge-scroll">
         <Header icon={<Box className="h-4 w-4" />} title={selection.label || selection.id} subtitle={type} />
+        {object && !playMode && <Section title="Transform">
+          <SceneTransform key={object.uuid} object={object} />
+          <RemoveObject object={object} />
+        </Section>}
         {struct ? (
           <Section title={`${type} instance (GIT)`}>
-            <GFFFieldsView struct={struct} />
+            {object ? <InstanceFields object={object} /> : <GFFFieldsView struct={struct} />}
           </Section>
         ) : (
           <Section title="Instance">
@@ -214,10 +259,55 @@ export const Inspector: React.FC = () => {
   );
 };
 
+function RemoveObject({ object }: { object: NonNullable<ReturnType<typeof sceneObject>> }) {
+  const lastRoom = object instanceof ForgeRoom && object.area.rooms.length <= 1;
+  return <button type="button" className="mx-3 mb-2 text-xs text-destructive disabled:opacity-50"
+    disabled={lastRoom} onClick={() => removeSceneObject(object)}>Remove from Scene</button>;
+}
+
+function InstanceFields({ object }: { object: NonNullable<ReturnType<typeof sceneObject>> }) {
+  const playMode = useForgeStore(state => state.playMode);
+  const transformField = /^(?:[XYZ](?:Position|Orientation)?|Bearing|Pitch|Position|Orientation)$/;
+  return <GFFFieldsView key={object.uuid} struct={object.sourceStruct} editing={playMode ? undefined : {
+    allows: (field, depth) => depth === 0
+      ? !transformField.test(field.getLabel()) && !["TemplateResRef", "RoomName", "CameraID"].includes(field.getLabel())
+      : (object instanceof ForgeTrigger || object instanceof ForgeEncounter) &&
+        ["PointX", "PointY", "PointZ"].includes(field.getLabel()),
+    changed: field => {
+      if (ModuleSession.current) ModuleSession.current.revision++;
+      if (object instanceof ForgeRoom) {
+        if (field.getLabel() === "AmbientScale") object.setAmbientScale(field.getValue());
+        if (field.getLabel() === "EnvAudio") object.setEnvAudio(field.getValue());
+      } else if (object instanceof ForgeCamera) {
+        if (field.getLabel() === "FieldOfView") {
+          object.fov = field.getValue();
+          object.perspectiveCamera.fov = object.fov;
+          object.perspectiveCamera.updateProjectionMatrix();
+        }
+        if (field.getLabel() === "Height") object.height = field.getValue();
+        if (field.getLabel() === "MicRange") object.micRange = field.getValue();
+        syncSceneTransform(object, false, false);
+      } else {
+        object.setGITInstance(object.sourceStruct);
+        if (object instanceof ForgeTrigger || object instanceof ForgeEncounter) void object.load();
+        if (field.getLabel() === "Tag" && ModuleSession.current) refreshComponents(ModuleSession.current);
+      }
+    },
+  }} />;
+}
+
 const GFF_EXTS = new Set(["ifo", "are", "git", "gff", "dlg", "jrl", "fac", "gui", "bic", "2da", "utc", "utd", "ute", "uti", "utm", "utp", "uts", "utt", "utw"]);
 
 const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selection }) => {
   const archiveEntry = selection.data as ArchiveEntry & { isArchiveEntry: true };
+  const session = ModuleSession.current;
+  const source = session?.payload.modulePath as string | undefined;
+  const companion = source?.replace(/\.rim$/i, "_s.rim");
+  const dialogue = source?.replace(/\.(?:rim|mod)$/i, "_dlg.erf");
+  const playMode = useForgeStore(state => state.playMode);
+  const editable = archiveEntry.ext === "dlg" && !!source &&
+    [source.toLowerCase(), companion?.toLowerCase(), dialogue?.toLowerCase()].includes(archiveEntry.archivePath.toLowerCase());
+  const key = resourceKey(archiveEntry.resRef, archiveEntry.resType);
   const [loading, setLoading] = useState(false);
   const [gff, setGff] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -233,6 +323,11 @@ const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selectio
 
     (async () => {
       try {
+        const edited = editable && session.editedResources.get(key);
+        if (edited) {
+          if (!cancelled) setGff(edited.gff);
+          return;
+        }
         const provider = getArchiveProvider();
         const buffer = await provider.readResource(archiveEntry);
         if (cancelled) return;
@@ -276,7 +371,12 @@ const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selectio
       )}
       {gff && (
         <Section title="GFF Fields">
-          <GFFFieldsView struct={gff.RootNode} />
+          <GFFFieldsView struct={gff.RootNode} editing={editable && !playMode ? {
+            changed: () => {
+              session.editedResources.set(key, { resref: archiveEntry.resRef, type: archiveEntry.resType, gff });
+              session.revision++;
+            },
+          } : undefined} />
         </Section>
       )}
       {!isGff && !loading && !error && (

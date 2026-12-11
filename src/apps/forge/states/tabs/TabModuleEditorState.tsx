@@ -185,9 +185,11 @@ export class TabModuleEditorState extends TabState {
         // Sync to perspective camera
         if(camera.perspectiveCamera){
           camera.perspectiveCamera.position.copy(camera.position);
+          camera.perspectiveCamera.position.z += camera.height;
           camera.perspectiveCamera.rotation.copy(camera.rotation);
           camera.perspectiveCamera.updateMatrixWorld(true);
           camera.perspectiveCamera.updateMatrix();
+          camera.cameraHelper?.update();
         }
       }
     }
@@ -428,12 +430,13 @@ export class TabModuleEditorState extends TabState {
 
   selectGameObject(gameObject: ForgeGameObject | undefined){
     console.log('selectGameObject', gameObject);
+    const previous = this.selectedGameObject;
     this.selectedGameObject = gameObject;
     this.ui3DRenderer.transformControls.detach();
     
     // Hide vertex helpers for previously selected trigger/encounter
-    if(this.selectedGameObject instanceof ForgeTrigger || this.selectedGameObject instanceof ForgeEncounter){
-      const prevObject = this.selectedGameObject as ForgeTrigger | ForgeEncounter;
+    if(previous instanceof ForgeTrigger || previous instanceof ForgeEncounter){
+      const prevObject = previous;
       prevObject.showVertexHelpers(false);
       prevObject.selectVertex(-1);
     }

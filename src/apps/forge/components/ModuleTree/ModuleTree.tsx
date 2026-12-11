@@ -1,3 +1,4 @@
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import React, { useEffect, useState } from "react";
 import {
   ChevronRight,
@@ -20,7 +21,6 @@ import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import {
   ComponentType,
   ComponentGroup,
-  ModuleData,
   groupComponents,
 } from "@/apps/forge/module/moduleTypes";
 import { getModuleLoader } from "@/apps/forge/module/loader";
@@ -99,37 +99,37 @@ export const ModuleTree: React.FC = () => {
   const setSelection = useForgeStore((s) => s.setSelection);
   const setModuleData = useForgeStore((s) => s.setModuleData);
 
-  const [data, setData] = useState<ModuleData | null>(null);
+  const data = useForgeStore((s) => s.moduleData);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    ModuleSession.clear();
     if (!openModule) {
-      setData(null);
+      setLoading(false);
       return;
     }
-    let cancelled = false;
+    const request = new AbortController();
     setLoading(true);
     setError(null);
-    getModuleLoader()
-      .load(openModule.path, openModule.name, openModule.container)
+    const loader = getModuleLoader();
+    loader.load(openModule.path, openModule.name, openModule.container, request.signal, openModule.directoryHandle)
       .then((result) => {
-        if (!cancelled) {
-          setData(result);
+        if (!request.signal.aborted) {
           setModuleData(result);
         }
       })
       .catch((e) => {
         console.error("ModuleTree: failed to load module", e);
-        if (!cancelled) setError("Failed to load module.");
+        if (!request.signal.aborted) setError(e instanceof Error ? e.message : "Failed to load module.");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!request.signal.aborted) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      request.abort();
     };
-  }, [openModule?.path]);
+  }, [openModule]);
 
   if (!openModule) {
     return (

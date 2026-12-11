@@ -1,8 +1,10 @@
+import { CacheScope } from "@/enums/resource/CacheScope";
 import * as KotOR from "@/KotOR";
 import { TabModuleEditorState } from "@/apps/forge/states/tabs/TabModuleEditorState";
 import { ForgeModule } from "@/apps/forge/module-editor/ForgeModule";
 import { ForgeArea } from "@/apps/forge/module-editor/ForgeArea";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
+import { updateSceneLighting } from "./sceneEditing";
 import { CameraFocusMode } from "@/apps/forge/UI3DRenderer";
 
 /**
@@ -28,10 +30,8 @@ async function injectAreaLayoutAndVis(
 
   const fromArchive = async (resType: number): Promise<Uint8Array | undefined> => {
     if (!archive) return undefined;
-    const res = (archive.resources || []).find((r: any) => r.resType === resType);
-    if (!res) return undefined;
     try {
-      return await archive.getResourceBuffer(res);
+      return await archive.getResourceBufferByResRef(areaResRef, resType);
     } catch {
       return undefined;
     }
@@ -87,7 +87,8 @@ export async function buildSceneModule(
   try {
     // Unload any previously-loaded module so scenes don't stack in the renderer.
     controller.ui3DRenderer.clearModuleObjects();
-    (controller as any).selectedGameObject = undefined;
+    controller.selectedGameObject = undefined;
+    controller.ui3DRenderer.disablePreview();
     controller.module = undefined;
 
     const module = new ForgeModule(ifo as KotOR.GFFObject);
@@ -108,21 +109,35 @@ export async function buildSceneModule(
     // doors can't load their templates and never render or populate the inspector.
     // .mod modules are self-contained, so the sibling simply won't exist.
     try {
-      const moduleName = (session?.data?.name || "").replace(/_s$/i, "");
-      const archives: any[] = [];
-      if (payload?.archive) archives.push(payload.archive);
-      try {
-        const siblingRim = new (KotOR as any).RIMObject(`modules/${moduleName}_s.rim`);
-        await siblingRim.load();
-        if (siblingRim?.resources?.length) {
-          archives.push(siblingRim);
-          console.log(`buildSceneModule: registered sibling ${moduleName}_s.rim (${siblingRim.resources.length} resources)`);
+      const archives: (KotOR.RIMObject | KotOR.ERFObject)[] = payload.archives ?? [payload.archive];
+      if (!payload.archives && /\.(?:mod|rim)$/i.test(payload.modulePath)) {
+        try {
+          const path = payload.modulePath.replace(/\.(?:mod|rim)$/i, "_s.rim");
+          const buffer = await KotOR.GameFileSystem.readFile(path);
+          archives.push(await new KotOR.RIMObject(buffer).load());
+        } catch (e) {
+          console.warn("Could not load companion RIM", e);
         }
-      } catch (e) {
-        // No sibling _s.rim (e.g. a self-contained .mod) — fine.
       }
-      if (archives.length) {
-        await (KotOR as any).ResourceLoader.InitModuleCache(archives);
+      const dialoguePath = payload.modulePath.replace(/\.(?:mod|rim)$/i, "_dlg.erf");
+      if (!payload.archives && dialoguePath !== payload.modulePath) {
+        const buffer = await KotOR.GameFileSystem.readFile(dialoguePath).catch((): undefined => undefined);
+        if (buffer?.length) {
+          const dialogue = await new KotOR.ERFObject(buffer).load();
+          payload.dialogueArchive = dialogue;
+          archives.push(dialogue);
+        }
+      }
+      module.archives = archives;
+      // Initialize the cache, then replay duplicates in source precedence order.
+      await KotOR.ResourceLoader.InitModuleCache(archives);
+      for (const archive of archives.slice().reverse()) {
+        const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
+        for (const entry of entries) {
+          if (archives.filter(candidate => candidate.hasResource(entry.resRef, entry.resType)).length <= 1) continue;
+          const buffer = await archive.getResourceBufferByResRef(entry.resRef, entry.resType);
+          KotOR.ResourceLoader.setCache(CacheScope.MODULE, entry.resType, entry.resRef, buffer);
+        }
       }
     } catch (e) {
       console.warn("buildSceneModule: failed to register module archives", e);
@@ -154,7 +169,7 @@ export async function buildSceneModule(
     // Inject LYT (room layout/positions) and VIS (room visibility) from the
     // module's own archive. The legacy ForgeArea sourced these from the scrapped
     // ProjectFileSystem; in the Forge-first flow they live in the loaded ERF/RIM.
-    await injectAreaLayoutAndVis(module.area, payload?.archive, areaResRef);
+    await injectAreaLayoutAndVis(module.area, payload?.archive, session.data.areResref || areaResRef);
 
     // Link to the renderer and load the area geometry/objects into the scene.
     module.setContext(controller.ui3DRenderer);
@@ -175,6 +190,7 @@ export async function buildSceneModule(
     controller.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
 
     controller.module = module;
+    updateSceneLighting(are);
     controller.processEventListener("onModuleLoaded", [module]);
     return true;
   } catch (e) {

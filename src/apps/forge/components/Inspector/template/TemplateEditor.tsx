@@ -250,7 +250,8 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
         const session = ModuleSession.current;
         const gitStruct = session?.getComponentStruct(data.type, data.index);
         if (gitStruct) {
-          const templateResRef = gitStruct.getFieldByLabel?.("TemplateResRef")?.getValue?.();
+          const templateResRef = gitStruct.getFieldByLabel?.("TemplateResRef")?.getValue?.() ??
+            gitStruct.getFieldByLabel?.("ResRef")?.getValue?.();
           if (templateResRef) {
             const resType = templateKindToResType(data.type);
             if (resType) {

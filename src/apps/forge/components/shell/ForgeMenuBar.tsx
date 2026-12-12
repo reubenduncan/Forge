@@ -75,6 +75,12 @@ export const ForgeMenuBar: React.FC = () => {
       <MenubarMenu>
         <MenubarTrigger>File</MenubarTrigger>
         <MenubarContent>
+          <MenubarItem disabled={playMode || exporting || isPreviewMode()} onSelect={() => {
+            if (ModuleSession.current?.dirty && !window.confirm("Create a new scene and discard unsaved scene edits?")) return;
+            const store = useForgeStore.getState();
+            store.setOpenModule({ path: "new:untitled", name: "Untitled Scene", container: "new" });
+            store.setSelection({ kind: "module", id: "module:untitled", label: "Untitled Scene" });
+          }}>New Scene</MenubarItem>
           <MenubarItem onSelect={() => ForgeState.openFile()}>
             Open File&hellip;
           </MenubarItem>

@@ -1,3 +1,6 @@
+import { SceneObjectMenu } from "@/apps/forge/components/SceneView/SceneObjectMenu";
+import { sceneObject } from "@/apps/forge/scene/sceneEditing";
+import { MODULE_COMPONENT_ICONS } from "@/apps/forge/module/componentIcons";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import React, { useEffect, useState } from "react";
 import {
@@ -5,21 +8,10 @@ import {
   ChevronDown,
   Loader2,
   Layers,
-  Box,
-  User,
-  DoorClosed,
-  Package,
-  Square,
-  Swords,
-  MapPin,
-  Volume2,
-  ShoppingCart,
-  Camera,
 } from "lucide-react";
 import { cn } from "@/apps/forge/ui/lib/utils";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import {
-  ComponentType,
   ComponentGroup,
   groupComponents,
 } from "@/apps/forge/module/moduleTypes";
@@ -28,24 +20,11 @@ import { getModuleLoader } from "@/apps/forge/module/loader";
 const ROW =
   "flex items-center gap-1 h-6 px-1 text-xs cursor-pointer select-none rounded-sm hover:bg-accent/60";
 
-const TYPE_ICON: Record<ComponentType, React.FC<{ className?: string }>> = {
-  room: Box,
-  creature: User,
-  door: DoorClosed,
-  placeable: Package,
-  trigger: Square,
-  encounter: Swords,
-  waypoint: MapPin,
-  sound: Volume2,
-  store: ShoppingCart,
-  camera: Camera,
-};
-
 const GroupNode: React.FC<{ group: ComponentGroup }> = ({ group }) => {
   const [open, setOpen] = useState(false);
   const selection = useForgeStore((s) => s.selection);
   const setSelection = useForgeStore((s) => s.setSelection);
-  const Icon = TYPE_ICON[group.type];
+  const Icon = MODULE_COMPONENT_ICONS[group.type];
 
   return (
     <>
@@ -69,23 +48,24 @@ const GroupNode: React.FC<{ group: ComponentGroup }> = ({ group }) => {
         group.items.map((item) => {
           const selected = selection?.id === item.id;
           return (
-            <div
-              key={item.id}
-              className={cn(ROW, selected && "bg-accent text-accent-foreground")}
-              style={{ paddingLeft: 44 }}
-              title={item.resref || item.tag || item.label}
-              onClick={() =>
-                setSelection({
-                  kind: group.selectionKind,
-                  id: item.id,
-                  label: item.label,
-                  data: { type: item.type, index: item.index },
-                })
-              }
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
-              <span className="truncate">{item.label}</span>
-            </div>
+            <SceneObjectMenu key={item.id} objectAt={() => sceneObject(item.type, item.index)}>
+              <div
+                className={cn(ROW, selected && "bg-accent text-accent-foreground")}
+                style={{ paddingLeft: 44 }}
+                title={item.resref || item.tag || item.label}
+                onClick={() =>
+                  setSelection({
+                    kind: group.selectionKind,
+                    id: item.id,
+                    label: item.label,
+                    data: { type: item.type, index: item.index },
+                  })
+                }
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+                <span className="truncate">{item.label}</span>
+              </div>
+            </SceneObjectMenu>
           );
         })}
     </>
@@ -166,13 +146,13 @@ export const ModuleTree: React.FC = () => {
           setSelection({
             kind: "module",
             id: `module:${data.name}`,
-            label: data.name,
+            label: data.displayName ?? data.name,
             data: { ifoResref: data.ifoResref, areResref: data.areResref, gitResref: data.gitResref },
           })
         }
       >
         <Layers className="h-3.5 w-3.5 shrink-0 text-primary" />
-        <span className="truncate">{data.name}</span>
+        <span className="truncate">{data.displayName ?? data.name}</span>
       </div>
 
       {groups.length === 0 ? (

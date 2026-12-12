@@ -1,3 +1,9 @@
+import { SceneObjectMenu } from "./SceneObjectMenu";
+import { SceneMarkerControls } from "./SceneMarkerControls";
+import { Plane, Raycaster, Vector2, Vector3 } from "three";
+import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
+import { nearestRoomSeam } from "@/apps/forge/module/roomConnections";
+import { dropSceneAsset, SCENE_ASSET_MIME } from "@/apps/forge/scene/sceneAssetDrop";
 import { SceneHistoryControls } from "./SceneHistoryControls";
 import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
 import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
@@ -7,6 +13,8 @@ import {
   Square,
   MousePointer2,
   Move3d,
+  Magnet,
+  MapPin,
   Rotate3d,
   Maximize,
   Loader2,
@@ -27,7 +35,7 @@ import {
 } from "@/apps/forge/states/tabs/TabModuleEditorState";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
-import { beginTransformEdit, beginVertexEdit, removeSceneObject, rotationAxes, syncSceneTransform } from "@/apps/forge/scene/sceneEditing";
+import { beginTransformEdit, beginVertexEdit, removeSceneObject, rotationAxes, setSceneEntry, syncSceneTransform } from "@/apps/forge/scene/sceneEditing";
 import { buildSceneModule } from "@/apps/forge/scene/sceneModule";
 import { startPlay, stopPlay } from "@/apps/forge/scene/playController";
 import { isPreviewMode } from "@/apps/forge/fs/provider";
@@ -53,6 +61,7 @@ const COMPONENT_ARRAYS: { type: string; array: string }[] = [
   { type: "sound", array: "sounds" },
   { type: "store", array: "stores" },
   { type: "camera", array: "cameras" },
+  { type: "item", array: "items" },
   { type: "room", array: "rooms" },
 ];
 
@@ -88,6 +97,10 @@ export const SceneView: React.FC = () => {
   const [controlMode, setControlMode] = useState<TabModuleEditorControlMode>(
     controller.controlMode
   );
+  const [snap, setSnap] = useState(false);
+  const [placingEntry, setPlacingEntry] = useState(false);
+  useEffect(() => setPlacingEntry(false), [openModule]);
+  const snapEnabled = useRef(false);
   const [building, setBuilding] = useState(false);
   const [sceneError, setSceneError] = useState<string | null>(null);
   const sceneQueue = useRef(Promise.resolve());
@@ -139,11 +152,6 @@ export const SceneView: React.FC = () => {
       const ref = findComponentRef(controller.module?.area, gameObject);
       if (ref) {
         setSelection({ kind: ref.type as any, id: `${ref.type}:${ref.index}`, label, data: ref });
-        // Focus the orbit pivot on the clicked object so you can rotate around
-        // it (same as selecting it from the tree).
-        if (gameObject.container) {
-          controller.ui3DRenderer.lookAtObject?.(gameObject.container);
-        }
       } else {
         // Truly not a placed component (helper/leftover). Use a non-template kind
         // so the inspector doesn't try to load it as a template/file.
@@ -182,6 +190,20 @@ export const SceneView: React.FC = () => {
       }
     };
     const end = () => {
+      const object = controller.selectedGameObject;
+      if (finish && snapEnabled.current && object instanceof ForgeRoom &&
+          controls.mode === "translate" && controls.object === object.container) {
+        let best: Vector3 | undefined;
+        for (const room of object.area.rooms) {
+          if (room === object) continue;
+          const candidate = nearestRoomSeam(object, room);
+          if (candidate && candidate.lengthSq() <= 1 && (!best || candidate.lengthSq() < best.lengthSq())) best = candidate;
+        }
+        if (best) {
+          object.position.add(best);
+          syncSceneTransform(object, true, false);
+        }
+      }
       finish?.();
       finish = undefined;
     };
@@ -201,6 +223,7 @@ export const SceneView: React.FC = () => {
     const attach = () => {
       detach();
       controls = renderer.transformControls;
+      controls?.setTranslationSnap(snapEnabled.current ? 0.5 : null);
       controls?.addEventListener("mouseDown", begin);
       controls?.addEventListener("objectChange", onChange);
       controls?.addEventListener("mouseUp", end);
@@ -218,6 +241,7 @@ export const SceneView: React.FC = () => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || controller.ui3DRenderer.transformControls?.dragging ||
         (event.target as HTMLElement)?.closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+      if (typeof event.key !== "string") return;
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
         const history = ModuleSession.current?.history;
@@ -232,6 +256,47 @@ export const SceneView: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, [controller, preview, playMode]);
+
+  useEffect(() => {
+    if (preview || playMode) return;
+    const renderer = controller.ui3DRenderer;
+    const keys = new Set<string>();
+    const movement = new Set(["w", "a", "s", "d"]);
+    const clear = () => keys.clear();
+    const press = (event: KeyboardEvent) => {
+      if (typeof event.key !== "string") return;
+      const key = event.key.toLowerCase();
+      if (event.target !== renderer.canvas || !movement.has(key) ||
+        event.ctrlKey || event.metaKey || event.altKey || event.isComposing || (key === "w" && event.shiftKey)) return;
+      keys.add(key);
+      event.preventDefault();
+    };
+    const release = (event: KeyboardEvent) => {
+      if (typeof event.key === "string") keys.delete(event.key.toLowerCase());
+    };
+    const move = (delta: number) => {
+      if (document.activeElement !== renderer.canvas || renderer.transformControls?.dragging) {
+        clear();
+        return;
+      }
+      if (!keys.size) return;
+      renderer.panSceneCamera(
+        Number(keys.has("w")) - Number(keys.has("s")),
+        Number(keys.has("d")) - Number(keys.has("a")),
+        delta,
+      );
+    };
+    window.addEventListener("keydown", press);
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", clear);
+    renderer.addEventListener("onBeforeRender", move);
+    return () => {
+      window.removeEventListener("keydown", press);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", clear);
+      renderer.removeEventListener("onBeforeRender", move);
+    };
   }, [controller, preview, playMode]);
 
   // Bridge store selection -> 3D (so selecting in the tree selects in the scene).
@@ -259,7 +324,6 @@ export const SceneView: React.FC = () => {
           controller.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
         }
         controller.selectGameObject(obj);
-        controller.ui3DRenderer.lookAtObject?.(obj.container);
       } catch (e) {
         console.warn("SceneView: failed to select object in 3D", e);
       } finally {
@@ -307,7 +371,14 @@ export const SceneView: React.FC = () => {
       const built = await buildSceneModule(controller);
       if (cancelled) return;
       if (built) {
-        controller.ui3DRenderer.fitCameraToScene();
+        const root = controller.module.ifo.RootNode;
+        const entry = new Vector3(
+          Number(root.getFieldByLabel("Mod_Entry_X")?.getValue()),
+          Number(root.getFieldByLabel("Mod_Entry_Y")?.getValue()),
+          Number(root.getFieldByLabel("Mod_Entry_Z")?.getValue()),
+        );
+        if (entry.toArray().every(Number.isFinite)) controller.ui3DRenderer.frameModuleEntry(entry);
+        else controller.ui3DRenderer.fitCameraToScene();
       } else {
         setSceneError("Could not load this module’s area into the scene.");
       }
@@ -320,7 +391,63 @@ export const SceneView: React.FC = () => {
     return () => { cancelled = true; };
   }, [moduleData, preview, controller]);
 
-  const canPlay = !!openModule && openModule.container !== "folder";
+  const changeSnap = () => {
+    snapEnabled.current = !snapEnabled.current;
+    setSnap(snapEnabled.current);
+    controller.ui3DRenderer.transformControls?.setTranslationSnap(snapEnabled.current ? 0.5 : null);
+  };
+
+  const viewportPoint = (clientX: number, clientY: number) => {
+    const renderer = controller.ui3DRenderer;
+    const rect = renderer.canvas.getBoundingClientRect();
+    const raycaster = new Raycaster();
+    raycaster.setFromCamera(new Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((clientY - rect.top) / rect.height) * 2,
+    ), renderer.camera);
+    const ray = raycaster.ray;
+    const point = new Vector3();
+    const localRay = ray.clone();
+    const hit = new Vector3();
+    let nearest = Infinity;
+    for (const room of controller.module.area.rooms) {
+      const offset = room.position.clone().sub(room.walkmeshOrigin);
+      localRay.origin.copy(ray.origin).sub(offset);
+      for (const face of room.walkmesh?.walkableFaces ?? []) {
+        const { a, b, c } = face.triangle;
+        if (!localRay.intersectTriangle(a, b, c, false, hit)) continue;
+        hit.add(offset);
+        const distance = ray.origin.distanceToSquared(hit);
+        if (distance < nearest) {
+          nearest = distance;
+          point.copy(hit);
+        }
+      }
+    }
+    if (!Number.isFinite(nearest)) {
+      const z = renderer.orbitControls.target.z;
+      if (!ray.intersectPlane(new Plane(new Vector3(0, 0, 1), -z), point)) {
+        point.copy(renderer.orbitControls.target);
+      }
+    }
+    return { point, onWalkmesh: Number.isFinite(nearest) };
+  };
+
+  const dropAsset = (event: React.DragEvent) => {
+    if (!event.dataTransfer.types.includes(SCENE_ASSET_MIME) || !controller.module?.area || building || playMode) return;
+    event.preventDefault();
+    setSceneError(null);
+    const { point, onWalkmesh } = viewportPoint(event.clientX, event.clientY);
+    if (snapEnabled.current) {
+      point.x = Math.round(point.x * 2) / 2;
+      point.y = Math.round(point.y * 2) / 2;
+      if (!onWalkmesh) point.z = Math.round(point.z * 2) / 2;
+    }
+    const data = event.dataTransfer.getData(SCENE_ASSET_MIME);
+    void dropSceneAsset(data, point).catch(error => setSceneError(String(error)));
+  };
+
+  const canPlay = !!openModule && openModule.container !== "folder" && openModule.container !== "new";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-black">
@@ -338,7 +465,7 @@ export const SceneView: React.FC = () => {
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : openModule?.container === "folder" ? "Build the scene to play it in the game" : "Open a module first"}
+            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : ["folder", "new"].includes(openModule?.container) ? "Build the scene to play it in the game" : "Open a module first"}
           </TooltipContent>
         </Tooltip>
 
@@ -346,6 +473,21 @@ export const SceneView: React.FC = () => {
 
         <SceneHistoryControls />
         <Separator orientation="vertical" className="mx-1 h-5" />
+
+        <Button size="icon-sm" variant={snap ? "secondary" : "ghost"} disabled={!moduleData || playMode}
+          aria-label="Snap placement and room edges" aria-pressed={snap}
+          title="Snap movement to the grid and connect nearby matching room edges"
+          onClick={changeSnap}>
+          <Magnet />
+        </Button>
+
+        <Button size="icon-sm" variant={placingEntry ? "secondary" : "ghost"}
+          disabled={!moduleData || playMode || building}
+          aria-label="Place module entry point" aria-pressed={placingEntry}
+          title="Click a walkmesh to place the module entry point"
+          onClick={() => { setSceneError(null); setPlacingEntry(!placingEntry); }}>
+          <MapPin />
+        </Button>
 
         {/* Transform tools */}
         {TOOLS.map((t) => {
@@ -389,13 +531,44 @@ export const SceneView: React.FC = () => {
           </span>
         )}
         <span className="ml-auto text-xs text-muted-foreground">
-          {moduleData?.name ?? openModule?.name ?? "No module"}
+          {moduleData?.displayName ?? moduleData?.name ?? openModule?.name ?? "No module"}
         </span>
       </div>
 
       {/* 3D viewport */}
-      <div className={cn("relative min-h-0 flex-1", playMode && "hidden")}>
-        <UI3DRendererView context={controller.ui3DRenderer} />
+      <div className={cn("relative min-h-0 flex-1", playMode && "hidden")}
+        onDragOver={event => {
+          if (!moduleData || building || playMode || !event.dataTransfer.types.includes(SCENE_ASSET_MIME)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }}
+        onDrop={dropAsset}
+        onClick={event => {
+          if (!placingEntry || !controller.module?.area || event.target !== controller.ui3DRenderer.canvas) return;
+          const { point, onWalkmesh } = viewportPoint(event.clientX, event.clientY);
+          if (!onWalkmesh) {
+            setSceneError("Click a walkable surface to place the entry point.");
+            return;
+          }
+          point.z += 0.02;
+          setSceneEntry(point);
+          setSceneError(null);
+          setPlacingEntry(false);
+        }}>
+        <SceneObjectMenu objectAt={event => {
+          const renderer = controller.ui3DRenderer;
+          if (preview || building || placingEntry || event.target !== renderer.canvas) return undefined;
+          if (Math.hypot(event.pageX - renderer.pointerDownX, event.pageY - renderer.pointerDownY) > 5) return undefined;
+          return renderer.sceneObjectAt(event.clientX, event.clientY);
+        }}>
+          <div className="h-full w-full">
+            <UI3DRendererView context={controller.ui3DRenderer} />
+          </div>
+        </SceneObjectMenu>
+        {moduleData && !preview && <SceneMarkerControls renderer={controller.ui3DRenderer} />}
+        {placingEntry && !sceneError && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-background p-2 text-xs">
+          Click a walkable surface to place the entry point.
+        </div>}
         {sceneError && <div role="alert" className="absolute bottom-2 left-2 rounded bg-background p-2 text-xs text-destructive">
           {sceneError}
         </div>}

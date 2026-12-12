@@ -131,7 +131,7 @@ export class ForgeStore extends ForgeGameObject {
 
   getGITInstance(): KotOR.GFFStruct { 
     const instance = new KotOR.GFFStruct(11);
-    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'ResRef', this.resref));
+    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'ResRef', this.templateResRef || this.resref));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'XOrientation', this.rotation.z));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'XPosition', this.position.x));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'YOrientation', this.rotation.z));
@@ -141,10 +141,9 @@ export class ForgeStore extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.resref = strt.getFieldByLabel('ResRef').getValue() as string;
-    this.rotation.z = strt.getFieldByLabel('XOrientation').getValue() as number;
+    this.templateResRef = this.resref = strt.getFieldByLabel('ResRef').getValue() as string;
+    this.rotation.z = -Math.atan2(strt.getFieldByLabel('XOrientation').getValue(), strt.getFieldByLabel('YOrientation').getValue());
     this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
-    this.rotation.z = strt.getFieldByLabel('YOrientation').getValue() as number;
     this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
     this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
   }

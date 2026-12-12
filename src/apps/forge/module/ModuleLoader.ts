@@ -1,6 +1,6 @@
 import type { ModuleData } from "@/apps/forge/module/moduleTypes";
 
-export type ModuleContainer = "mod" | "rim" | "folder";
+export type ModuleContainer = "mod" | "rim" | "folder" | "new";
 
 /** Loads a module's components from a .mod/.rim into ModuleData + ModuleSession. */
 export interface ModuleLoader {

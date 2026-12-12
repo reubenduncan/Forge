@@ -4,7 +4,7 @@ import { useForgeStore } from "@/apps/forge/store/forgeStore";
 /** Bottom status bar: game version, open module, current selection. */
 export const ForgeStatusBar: React.FC = () => {
   const gameKey = useForgeStore((s) => s.gameKey);
-  const moduleName = useForgeStore((s) => s.moduleData?.name ?? s.openModule?.name);
+  const moduleName = useForgeStore((s) => s.moduleData?.displayName ?? s.moduleData?.name ?? s.openModule?.name);
   const selection = useForgeStore((s) => s.selection);
   const playMode = useForgeStore((s) => s.playMode);
 

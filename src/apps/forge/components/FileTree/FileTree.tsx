@@ -1,3 +1,4 @@
+import { canPlaceAsset, dragSceneAsset } from "@/apps/forge/scene/sceneAssetDrop";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -63,6 +64,8 @@ const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
       className={cn(ROW, selected && "bg-accent text-accent-foreground")}
       style={{ paddingLeft: depth * 12 + 8 }}
       onClick={onClick}
+      draggable={canPlaceAsset(entry)}
+      onDragStart={event => dragSceneAsset(event.dataTransfer, entry)}
       title={entry.path}
     >
       <span className="w-3.5" />
@@ -235,6 +238,8 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth }) => {
                 className={cn(ROW, entrySelected && "bg-accent text-accent-foreground")}
                 style={{ paddingLeft: (depth + 1) * 12 + 8 }}
                 onClick={() => handleEntryClick(ae)}
+                draggable={canPlaceAsset(ae)}
+                onDragStart={event => dragSceneAsset(event.dataTransfer, ae)}
                 title={ae.path}
               >
                 <span className="w-3.5" />

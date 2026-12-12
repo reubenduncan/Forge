@@ -13,15 +13,8 @@ contextBridge.exposeInMainWorld(
         });
       })
     },
-    showOpenDialog: (...args: any[]) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('open-file-dialog', args).then((response) => {
-          resolve(response);
-        }).catch((e) => {
-          reject(e);
-        })
-      });
-    },
+    showOpenDialog: (options: Electron.OpenDialogOptions) =>
+      ipcRenderer.invoke('open-file-dialog', options),
     showSaveDialog: (...args: any[]) => {
       return new Promise((resolve, reject) => {
         console.log('save-file-dialog', args);
@@ -52,6 +45,9 @@ contextBridge.exposeInMainWorld(
     },
     writeFile: (...args: any[]) => {
       return (fs as any).writeFile(...args);
+    },
+    unlink: (...args: any[]) => {
+      return (fs as any).unlink(...args);
     },
     createReadStream: (...args: any[]) => {
       return (fs as any).createReadStream(...args);
@@ -144,6 +140,7 @@ contextBridge.exposeInMainWorld(
 contextBridge.exposeInMainWorld(
   'electron',
   {
+    openForgeRoomInBlender: (script: string) => ipcRenderer.invoke("forge-open-blender", script),
     isMac: () => {
       process.platform === 'darwin'
     },

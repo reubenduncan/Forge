@@ -18,6 +18,7 @@ export const GIT_LIST_LABELS: Record<string, string> = {
   sound: "SoundList",
   store: "StoreList",
   camera: "CameraList",
+  item: "List",
 };
 
 /**
@@ -36,6 +37,8 @@ export class ModuleSession {
   revision = 0;
   history = new SceneHistory(() => { this.revision++; });
   savedRevision = 0;
+  geometryTextures = new Map<string, { resref: string; type: number; buffer: Uint8Array }>();
+  retiredResources = new Set<string>();
   editedResources = new Map<string, EditedResource>();
   /** Engine objects: { archive, ifo, are, git } — see RealModuleLoader. */
   payload: any;

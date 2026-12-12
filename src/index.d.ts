@@ -12,6 +12,7 @@ declare module '*.html' {
 }
 
 interface ElectronContextBridge {
+  openForgeRoomInBlender: (script: string) => Promise<void>;
   isMac: () => boolean;
   minimize: (profile?: any) => Promise<any>;
   maximize: (profile?: any) => Promise<any>;

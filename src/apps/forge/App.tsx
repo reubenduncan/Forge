@@ -41,6 +41,11 @@ export const App = (_props: any) => {
   };
 
   const onInitComplete = () => {
+    const store = useForgeStore.getState();
+    if (!store.openModule) {
+      store.setOpenModule({ path: "new:untitled", name: "Untitled Scene", container: "new" });
+      store.setSelection({ kind: "module", id: "module:untitled", label: "Untitled Scene" });
+    }
     syncProfileToStore();
     setAppReady(true);
     setStoreReady(true);

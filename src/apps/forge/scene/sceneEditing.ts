@@ -1,3 +1,7 @@
+import { ForgeCreature } from "@/apps/forge/module-editor/ForgeCreature";
+import { ForgeDoor } from "@/apps/forge/module-editor/ForgeDoor";
+import { CacheScope } from "@/enums/resource/CacheScope";
+import { findOverrideRoomAssets, stockRoomOrigin } from "@/apps/forge/module/roomAssets";
 import { Vector3 } from "three";
 import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
 import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
@@ -160,7 +164,6 @@ export function refreshComponents(session: ModuleSession) {
 export function removeSceneObject(object: ForgeGameObject) {
   const session = ModuleSession.current;
   const struct = object.sourceStruct;
-  if (object instanceof ForgeRoom && object.area.rooms.length <= 1) return;
   if (!session || !struct || session.payload.git !== object.area.git) return;
   const gff = object instanceof ForgeRoom ? object.area.are : object.area.git;
   const list = gff.RootNode.getFields().find(field => field.childStructs.includes(struct));
@@ -193,6 +196,8 @@ function attachSceneObject(session: ModuleSession, object: ForgeGameObject, list
 }
 
 const placements = {
+  camera: [GroupType.CAMERA, "CameraList", 0],
+  item: [GroupType.ITEM, "List", KotOR.ResourceTypes.uti],
   room: [GroupType.ROOMS, "Rooms", KotOR.ResourceTypes.wok],
   creature: [GroupType.CREATURE, "Creature List", KotOR.ResourceTypes.utc],
   placeable: [GroupType.PLACEABLE, "Placeable List", KotOR.ResourceTypes.utp],
@@ -206,7 +211,79 @@ const placements = {
 
 export type PlacementType = keyof typeof placements;
 
-export function placementChoices(type: PlacementType) {
+export async function duplicateSceneObject(source: ForgeGameObject) {
+  const session = ModuleSession.current;
+  const controller = getSceneController();
+  const area = source.area;
+  const room = source instanceof ForgeRoom ? source : undefined;
+  const root = (room ? area.are : area.git).RootNode;
+  const list = root.getFields().find(field => field.childStructs.includes(source.sourceStruct));
+  const placement = Object.values(placements).find(([, label]) => label === list?.getLabel());
+  if (!session || area !== controller.module?.area || area.git !== session.payload.git || !placement || !source.sourceStruct) {
+    throw new Error("This object is no longer in the scene.");
+  }
+
+  const copy = new KotOR.GFFObject();
+  copy.FileType = room ? "ARE " : "GIT ";
+  copy.RootNode = source.sourceStruct;
+  const instance = new KotOR.GFFObject(copy.getExportBuffer()).RootNode;
+  const roomName = "room_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+  const object = room ? new ForgeRoom(roomName) : ForgeArea.objectInstanceFromGroupType(placement[0]);
+  if (!object) throw new Error("This object type cannot be duplicated.");
+  object.sourceStruct = instance;
+  object.setArea(area);
+  object.setContext(source.context);
+
+  if (room && object instanceof ForgeRoom) {
+    const rt = KotOR.ResourceTypes;
+    for (const type of [rt.mdl, rt.mdx, rt.wok]) {
+      const bytes = room.geometryAssets.get(type) ?? (type === rt.wok ? room.walkmeshSource : undefined) ??
+        await KotOR.ResourceLoader.loadResource(type, room.roomName);
+      if (!bytes?.length) throw new Error("The room requires an MDL, MDX and WOK.");
+      object.geometryAssets.set(type, bytes);
+    }
+    if (ModuleSession.current !== session) return;
+    for (const [type, bytes] of object.geometryAssets) KotOR.ResourceLoader.setCache(CacheScope.MODULE, type, roomName, bytes);
+    instance.getFieldByLabel("RoomName").setValue(roomName);
+    object.walkmeshOrigin.copy(room.walkmeshOrigin);
+    object.ambientScale = room.ambientScale;
+    object.envAudio = room.envAudio;
+    object.editedGeometry = true;
+  } else {
+    object.setGITInstance(instance);
+    if (source.templateResRef) {
+      object.blueprint = session.editedResources.get(resourceKey(source.templateResRef, placement[2]))?.gff ?? source.blueprint;
+      object.loadFromBlueprint();
+      object.templateResRef = source.templateResRef;
+    }
+  }
+
+  object.position.copy(source.position);
+  object.position.x += Math.max(1, source.box.getSize(new Vector3()).x) + 0.5;
+  await (object instanceof ForgeRoom ? object.load(false) : object.load());
+  if (ModuleSession.current !== session || area !== controller.module?.area ||
+      !list.childStructs.includes(source.sourceStruct)) {
+    if (object instanceof ForgeCamera) object.cameraHelper?.removeFromParent();
+    return;
+  }
+  if (object instanceof ForgeRoom && (!object.model || !object.walkmesh)) {
+    throw new Error("The duplicate room could not be loaded.");
+  }
+  if (object instanceof ForgeCamera) {
+    object.cameraID = area.getNextCameraId();
+    instance.getFieldByLabel("CameraID").setValue(object.cameraID);
+  }
+  object.quaternion.copy(source.quaternion);
+  // The source instance already contains the saved orientation.
+  syncSceneTransform(object, true, false);
+  const index = list.childStructs.length;
+  const attach = () => attachSceneObject(session, object, list, index);
+  const detach = () => detachSceneObject(session, object, list);
+  attach();
+  session.history.record({ label: `Duplicate ${source.getEditorName()}`, undo: detach, redo: attach });
+}
+
+export async function placementChoices(type: PlacementType) {
   const resourceType = placements[type][2];
   const names = new Set<string>();
   for (const key of KotOR.KEYManager.Key?.keys ?? []) {
@@ -216,22 +293,38 @@ export function placementChoices(type: PlacementType) {
     const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
     for (const entry of entries) if (entry.resType === resourceType) names.add(entry.resRef);
   }
+  if (type === "room") {
+    for (const [name, files] of await findOverrideRoomAssets()) {
+      if (files.wok) names.add(name);
+    }
+  }
   return [...names].sort();
 }
 
-export async function addSceneObject(type: PlacementType, resref: string) {
+export async function addSceneObject(type: PlacementType, resref = "", options: {
+  position?: Vector3;
+  template?: Uint8Array;
+  roomAssets?: Map<number, Uint8Array>;
+  keepRoomResref?: boolean;
+  onPlaced?: (object: ForgeGameObject) => void;
+} = {}) {
   const session = ModuleSession.current;
   const controller = getSceneController();
   const area = controller.module?.area;
   if (!session || !area || area.git !== session.payload.git) throw new Error("Open a module first.");
-  resref = resref.trim().toLowerCase();
-  if (!/^[a-z0-9_]{1,16}$/.test(resref)) throw new Error("Enter a valid resource name.");
+  const sourceRef = resref.trim().toLowerCase();
+  const fresh = !sourceRef;
+  const privateRef = () => type.slice(0, 5) + "_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+  if ((type === "room" || !fresh) && !/^[a-z0-9_]{1,16}$/.test(sourceRef)) {
+    throw new Error("Enter a valid resource name.");
+  }
+  resref = fresh || options.template ? privateRef() : sourceRef;
   const [group, label, resourceType] = placements[type];
   let object: ForgeGameObject;
   let struct: KotOR.GFFStruct;
   if (type === "room") {
     if (!area.layout) throw new Error("This module has no room layout.");
-    if (area.rooms.some(room => room.roomName === resref)) throw new Error("That room is already in the area.");
+    if ((!options.roomAssets || options.keepRoomResref) && area.rooms.some(room => room.roomName === resref)) throw new Error("That room is already in the area.");
     object = new ForgeRoom(resref);
     struct = new KotOR.GFFStruct(3);
     struct.addField(new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, "RoomName", resref));
@@ -241,7 +334,8 @@ export async function addSceneObject(type: PlacementType, resref: string) {
     const instance = ForgeArea.objectInstanceFromGroupType(group) as ForgeGameObject & {
       getGITInstance(): KotOR.GFFStruct;
     };
-    instance.setTemplateResRef(resref, resourceType);
+    if (instance instanceof ForgeCamera) instance.cameraID = area.getNextCameraId();
+    else instance.setTemplateResRef(resref, resourceType);
     object = instance;
     if (object instanceof ForgeTrigger || object instanceof ForgeEncounter) {
       object.vertices = [new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0)];
@@ -259,13 +353,57 @@ export async function addSceneObject(type: PlacementType, resref: string) {
   const entry = new Vector3(...(["X", "Y", "Z"] as const).map(axis =>
     Number(ifo.RootNode.getFieldByLabel(`Mod_Entry_${axis}`)?.getValue()) || 0
   ) as [number, number, number]);
-  const origin = controller.selectedGameObject?.position ?? (type === "room" ? area.rooms[0]?.position : entry);
+  const origin = options.position ?? controller.selectedGameObject?.position ?? (type === "room" ? area.rooms[0]?.position : entry);
   if (origin) object.position.copy(origin);
-  if (type === "room") object.position.x += 10;
-  if (!(object instanceof ForgeRoom)) {
+  if (object instanceof ForgeRoom) {
+    const sourceOrigin = options.keepRoomResref ? undefined : await stockRoomOrigin(sourceRef);
+    if (!options.position && !area.rooms.length) object.position.copy(entry);
+    else if (!options.position && area.rooms.length) object.position.x += 10;
+    if (sourceOrigin) object.walkmeshOrigin.copy(sourceOrigin);
+    if (area.originalRoomNames.has(resref)) object.layoutName = resref;
+    if (options.roomAssets) {
+      const alias = options.keepRoomResref ? resref : privateRef();
+      for (const [type, bytes] of options.roomAssets) KotOR.ResourceLoader.setCache(CacheScope.MODULE, type, alias, bytes);
+      object.setRoomName(alias);
+      object.geometryAssets = options.roomAssets;
+      struct.getFieldByLabel("RoomName").setValue(alias);
+    }
+  }
+  let newTemplate: KotOR.GFFObject | undefined;
+  if (!(object instanceof ForgeRoom) && !(object instanceof ForgeCamera)) {
     const edited = session.editedResources.get(resourceKey(resref, resourceType));
-    if (edited) {
-      object.blueprint = edited.gff;
+    if (fresh) {
+      if (object instanceof ForgeCreature) {
+        object.hitPoints = object.currentHitPoints = object.maxHitPoints = 10;
+      }
+      if (object instanceof ForgeDoor) {
+        const models = new Set(KotOR.KEYManager.Key?.keys.filter(key => key.resType === KotOR.ResourceTypes.mdl)
+          .map(key => key.resRef.toLowerCase()));
+        const rows = KotOR.TwoDAManager.datatables.get("genericdoors")?.rows ?? {};
+        const row = Object.entries(rows as Record<string, { modelname: string }>).find(([id, data]) =>
+          Number(id) <= 255 && models.has(String(data.modelname).toLowerCase())
+        );
+        if (row) object.genericType = Number(row[0]);
+      }
+      const instance = object as ForgeGameObject & { exportToBlueprint(): KotOR.GFFObject };
+      newTemplate = instance.exportToBlueprint();
+      newTemplate.RootNode.getFieldByLabel("Tag")?.setValue(resref);
+      const nameField = ["FirstName", "LocName", "LocalizedName"].map(label =>
+        newTemplate.RootNode.getFieldByLabel(label)).find(Boolean);
+      nameField?.getCExoLocString()?.addSubString(`New ${type}`, 0);
+    } else if (options.template) {
+      newTemplate = new KotOR.GFFObject(options.template);
+    }
+    if (newTemplate) {
+      for (const label of ["TemplateResRef", "ResRef"]) {
+        const field = newTemplate.RootNode.getFieldByLabel(label);
+        if (field && [KotOR.GFFDataType.RESREF, KotOR.GFFDataType.CEXOSTRING].includes(field.getType())) {
+          field.setValue(resref);
+        }
+      }
+    }
+    if (newTemplate || edited) {
+      object.blueprint = newTemplate ?? edited.gff;
       object.loadFromBlueprint();
       object.templateResRef = resref;
     } else {
@@ -277,22 +415,93 @@ export async function addSceneObject(type: PlacementType, resref: string) {
     const tag = object.blueprint.RootNode.getFieldByLabel("Tag")?.getValue();
     if (tag) struct.getFieldByLabel("Tag")?.setValue(tag);
   }
-  await object.load();
+  if (ModuleSession.current !== session || controller.module?.area !== area) return;
+  await (object instanceof ForgeRoom ? object.load(!options.roomAssets) : object.load());
   if (object instanceof ForgeRoom && (!object.model || !object.walkmesh)) {
     throw new Error("The room requires an MDL, MDX and WOK.");
   }
   if (ModuleSession.current !== session || controller.module?.area !== area) return;
+  if (!options.roomAssets && object instanceof ForgeRoom && object.geometryAssets.has(KotOR.ResourceTypes.wok)) {
+    // A private resource name lets this module ship edited transitions without
+    // the original, globally installed WOK taking precedence at runtime.
+    const alias = "fr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    const rt = KotOR.ResourceTypes;
+    const assets = new Map<number, Uint8Array>();
+    for (const type of [rt.mdl, rt.mdx, rt.wok]) {
+      const bytes = await KotOR.ResourceLoader.loadResource(type, resref);
+      assets.set(type, bytes);
+    }
+    if (ModuleSession.current !== session || controller.module?.area !== area) return;
+    for (const [type, bytes] of assets) KotOR.ResourceLoader.setCache(CacheScope.MODULE, type, alias, bytes);
+    object.setRoomName(alias);
+    object.geometryAssets = assets;
+    object.editedGeometry = true;
+    struct.getFieldByLabel("RoomName").setValue(alias);
+  }
   const root = (type === "room" ? area.are : area.git).RootNode;
   const list = root.getFieldByLabel(label) ?? root.addField(new KotOR.GFFField(KotOR.GFFDataType.LIST, label));
   const index = list.childStructs.length;
-  const attach = () => attachSceneObject(session, object, list, index);
+  const key = resourceKey(resref, resourceType);
+  const placeEntry = object instanceof ForgeRoom && !area.rooms.length && !area.layout.rooms.length;
+  const start = placeEntry ? firstRoomEntry(object as ForgeRoom) : undefined;
+  const setEntry = (position: Vector3) => {
+    for (const axis of ["x", "y", "z"] as const) {
+      ifo.RootNode.getFieldByLabel(`Mod_Entry_${axis.toUpperCase()}`)?.setValue(position[axis]);
+    }
+  };
+  const attach = () => {
+    if (newTemplate && !session.editedResources.has(key)) {
+      session.editedResources.set(key, { resref, type: resourceType, gff: newTemplate });
+    }
+    if (start) setEntry(start);
+    attachSceneObject(session, object, list, index);
+  };
   syncSceneTransform(object, true, !!rotationAxes(object).length);
+  options.onPlaced?.(object);
   attach();
   session.history.record({
     label: `Add ${object.getEditorName()}`,
-    undo: () => detachSceneObject(session, object, list),
+    undo: () => {
+      if (start) setEntry(entry);
+      if (newTemplate) {
+        newTemplate = session.editedResources.get(key)?.gff ?? newTemplate;
+        session.editedResources.delete(key);
+      }
+      detachSceneObject(session, object, list);
+    },
     redo: attach,
   });
+  return object;
+}
+
+export function setSceneEntry(position: Vector3) {
+  const session = ModuleSession.current;
+  const module = getSceneController().module;
+  if (!module || module.area.git !== session?.payload.git) return;
+  const fields = ["X", "Y", "Z"].map(axis => module.ifo.RootNode.getFieldByLabel(`Mod_Entry_${axis}`));
+  if (fields.some(field => !field)) return;
+  const before = fields.map(field => field.getValue());
+  const after = position.toArray();
+  const apply = (values: number[]) => fields.forEach((field, i) => field.setValue(values[i]));
+  apply(after);
+  session.history.record({ label: "Move module entry", undo: () => apply(before), redo: () => apply(after) });
+}
+
+function firstRoomEntry(room: ForgeRoom) {
+  const faces = room.walkmesh?.walkableFaces ?? [];
+  const offset = room.position.clone().sub(room.walkmeshOrigin);
+  let best: Vector3 | undefined;
+  let distance = Infinity;
+  for (const face of faces) {
+    const point = face.triangle.getMidpoint(new Vector3()).add(offset);
+    const candidate = point.distanceToSquared(room.position);
+    if (candidate < distance) {
+      best = point;
+      distance = candidate;
+    }
+  }
+  if (best) best.z += 0.02;
+  return best;
 }
 
 export function updateSceneLighting(are: KotOR.GFFObject) {

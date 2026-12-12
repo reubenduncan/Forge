@@ -1,3 +1,5 @@
+import { SceneResourceReference } from "./SceneResourceReference";
+import { RoomGeometry } from "./RoomGeometry";
 import React, { useEffect, useReducer, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, Box, Image, Layers, Users, DoorOpen, Package, Swords, Volume2, Store, AlertTriangle, MapPin, Loader2 } from "lucide-react";
 import { cn } from "@/apps/forge/ui/lib/utils";
@@ -11,11 +13,8 @@ import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
 import { SceneTransform } from "./SceneTransform";
 import { ScenePlacement } from "./ScenePlacement";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
-import { refreshComponents, removeSceneObject, sceneObject, syncSceneTransform, updateSceneLighting } from "@/apps/forge/scene/sceneEditing";
+import { removeSceneObject, sceneObject, updateSceneLighting } from "@/apps/forge/scene/sceneEditing";
 import { resourceKey } from "@/apps/forge/module/moduleExport";
-import { ForgeCamera } from "@/apps/forge/module-editor/ForgeCamera";
-import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
-import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
 import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
 import * as KotOR from "@/KotOR";
 
@@ -93,7 +92,6 @@ export const Inspector: React.FC = () => {
   const object = instance?.type && typeof instance.index === "number"
     ? sceneObject(instance.type, instance.index)
     : undefined;
-  const instanceFields = object?.sourceStruct;
   const canEditModule = !!session?.payload?.git && !playMode;
 
   // --- Template-kind routing (creature, door, placeable, item, etc.) ---
@@ -116,11 +114,9 @@ export const Inspector: React.FC = () => {
         <Header icon={icon} title={selection.label || selection.id} subtitle={schema?.label ?? selection.kind} />
         <div className="flex-1 overflow-auto">
           {object && !playMode && <Section title="Transform">
+            <SceneResourceReference key={`resref-${object.uuid}`} object={object} />
             <SceneTransform key={object.uuid} object={object} />
             <RemoveObject object={object} />
-          </Section>}
-          {instanceFields && <Section title="Instance" defaultOpen={false}>
-            <InstanceFields object={object} />
           </Section>}
           {schema ? (
             <TemplateEditor selection={selection} schema={schema} />
@@ -142,7 +138,7 @@ export const Inspector: React.FC = () => {
     const data = moduleData;
     return (
       <div className="h-full overflow-auto forge-scroll">
-        <Header icon={<Layers className="h-4 w-4" />} title={moduleData?.name ?? selection.label ?? "Module"} subtitle="Module" />
+        <Header icon={<Layers className="h-4 w-4" />} title={moduleData?.displayName ?? moduleData?.name ?? selection.label ?? "Module"} subtitle="Module" />
         {(ifo || are) ? (
           <>
             {canEditModule && <Section title="Add Object"><ScenePlacement /></Section>}
@@ -187,29 +183,18 @@ export const Inspector: React.FC = () => {
     typeof (selection.data as any).type === "string";
 
   if (isInstance) {
-    const { type, index } = selection.data as { type: string; index: number };
-    const struct = session?.getComponentStruct(type, index);
+    const { type } = selection.data as { type: string };
     return (
       <div className="h-full overflow-auto forge-scroll">
         <Header icon={<Box className="h-4 w-4" />} title={selection.label || selection.id} subtitle={type} />
         {object && !playMode && <Section title="Transform">
+          <SceneResourceReference key={`resref-${object.uuid}`} object={object} />
           <SceneTransform key={object.uuid} object={object} />
           <RemoveObject object={object} />
         </Section>}
-        {struct ? (
-          <Section title={`${type} instance (GIT)`}>
-            {object ? <InstanceFields object={object} /> : <GFFFieldsView struct={struct} />}
-          </Section>
-        ) : (
-          <Section title="Instance">
-            <Prop label="Kind" value={type} />
-            <Prop label="Label" value={selection.label} />
-            <Prop label="Index" value={index} />
-            <div className="px-3 py-1 text-[11px] text-muted-foreground">
-              GIT field data is available when a real module is loaded.
-            </div>
-          </Section>
-        )}
+        {object instanceof ForgeRoom && !playMode && <Section title="Room Geometry">
+          <RoomGeometry key={object.uuid} room={object} />
+        </Section>}
       </div>
     );
   }
@@ -260,40 +245,8 @@ export const Inspector: React.FC = () => {
 };
 
 function RemoveObject({ object }: { object: NonNullable<ReturnType<typeof sceneObject>> }) {
-  const lastRoom = object instanceof ForgeRoom && object.area.rooms.length <= 1;
   return <button type="button" className="mx-3 mb-2 text-xs text-destructive disabled:opacity-50"
-    disabled={lastRoom} onClick={() => removeSceneObject(object)}>Remove from Scene</button>;
-}
-
-function InstanceFields({ object }: { object: NonNullable<ReturnType<typeof sceneObject>> }) {
-  const playMode = useForgeStore(state => state.playMode);
-  const transformField = /^(?:[XYZ](?:Position|Orientation)?|Bearing|Pitch|Position|Orientation)$/;
-  return <GFFFieldsView key={object.uuid} struct={object.sourceStruct} editing={playMode ? undefined : {
-    allows: (field, depth) => depth === 0
-      ? !transformField.test(field.getLabel()) && !["TemplateResRef", "RoomName", "CameraID"].includes(field.getLabel())
-      : (object instanceof ForgeTrigger || object instanceof ForgeEncounter) &&
-        ["PointX", "PointY", "PointZ"].includes(field.getLabel()),
-    changed: field => {
-      if (ModuleSession.current) ModuleSession.current.revision++;
-      if (object instanceof ForgeRoom) {
-        if (field.getLabel() === "AmbientScale") object.setAmbientScale(field.getValue());
-        if (field.getLabel() === "EnvAudio") object.setEnvAudio(field.getValue());
-      } else if (object instanceof ForgeCamera) {
-        if (field.getLabel() === "FieldOfView") {
-          object.fov = field.getValue();
-          object.perspectiveCamera.fov = object.fov;
-          object.perspectiveCamera.updateProjectionMatrix();
-        }
-        if (field.getLabel() === "Height") object.height = field.getValue();
-        if (field.getLabel() === "MicRange") object.micRange = field.getValue();
-        syncSceneTransform(object, false, false);
-      } else {
-        object.setGITInstance(object.sourceStruct);
-        if (object instanceof ForgeTrigger || object instanceof ForgeEncounter) void object.load();
-        if (field.getLabel() === "Tag" && ModuleSession.current) refreshComponents(ModuleSession.current);
-      }
-    },
-  }} />;
+    onClick={() => removeSceneObject(object)}>Remove from Scene</button>;
 }
 
 const GFF_EXTS = new Set(["ifo", "are", "git", "gff", "dlg", "jrl", "fac", "gui", "bic", "2da", "utc", "utd", "ute", "uti", "utm", "utp", "uts", "utt", "utw"]);

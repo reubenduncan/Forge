@@ -1,3 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MODULE_COMPONENT_ICONS } from "@/apps/forge/module/componentIcons";
+import { readSceneMarkerSettings, type SceneMarkerType } from "@/apps/forge/scene/sceneMarkerSettings";
 import { SceneGraphTreeViewManager } from "@/apps/forge/managers/SceneGraphTreeViewManager";
 import { EventListenerModel } from "@/apps/forge/EventListenerModel";
 import * as KotOR from "@/apps/forge/KotOR";
@@ -68,6 +72,21 @@ export enum GroupType {
   STORE = 'store',
   ENCOUNTER = 'encounter',
 }
+
+const SCENE_MARKER_LAYER = 1;
+const SCENE_MARKER_COLORS: Record<SceneMarkerType, string> = {
+  room: "#64748b",
+  creature: "#2563eb",
+  door: "#a16207",
+  placeable: "#047857",
+  item: "#7c3aed",
+  trigger: "#b45309",
+  waypoint: "#0369a1",
+  sound: "#0e7490",
+  store: "#15803d",
+  encounter: "#b91c1c",
+  camera: "#9333ea",
+};
 
 export enum ObjectType {
   CAMERA = 'camera',
@@ -342,6 +361,120 @@ export class UI3DRenderer extends EventListenerModel {
     if(!object || !this.camera || !this.orbitControls) return;
     this.orbitControls.target.copy(object.position);
     this.orbitControls.update();
+  }
+
+  private sceneNavigation = false;
+  private sceneMarkerTextures = new Map<SceneMarkerType, THREE.CanvasTexture>();
+  private sceneMarkerVisibility = readSceneMarkerSettings();
+
+  enableSceneNavigation() {
+    this.sceneNavigation = true;
+    this.camera.layers.enable(SCENE_MARKER_LAYER);
+  }
+
+  setSceneMarkerVisibility(type: SceneMarkerType, visible: boolean) {
+    this.sceneMarkerVisibility[type] = visible;
+    const group = this.group[type === "room" ? GroupType.ROOMS : type];
+    for (const container of group?.children ?? []) {
+      for (const child of container.children) {
+        if (child.userData.sceneMarker) child.visible = visible;
+      }
+    }
+  }
+
+  private addSceneMarker(object: THREE.Object3D, group: GroupType) {
+    const ownObject = object.userData.forgeGameObject as ForgeGameObject | undefined;
+    const type = (group === GroupType.ROOMS ? "room" : group) as SceneMarkerType;
+    const Icon = MODULE_COMPONENT_ICONS[type];
+    if (!this.sceneNavigation || !Icon || ownObject?.container !== object ||
+        object.children.some(child => child.userData.sceneMarker)) return;
+
+    let texture = this.sceneMarkerTextures.get(type);
+    if (!texture) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.beginPath();
+      ctx.arc(32, 29, 24, 0, 2 * Math.PI);
+      ctx.fillStyle = SCENE_MARKER_COLORS[type];
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.stroke();
+      const iconTexture = new THREE.CanvasTexture(canvas);
+      iconTexture.encoding = THREE.sRGBEncoding;
+      const icon = new Image();
+      icon.onload = () => {
+        ctx.drawImage(icon, 16, 13, 32, 32);
+        iconTexture.needsUpdate = true;
+      };
+      const markup = renderToStaticMarkup(createElement(Icon, { size: 32, color: "#ffffff", strokeWidth: 1.8 }));
+      icon.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+      this.sceneMarkerTextures.set(type, iconTexture);
+      texture = iconTexture;
+    }
+    const marker = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: texture, sizeAttenuation: false, depthTest: false, depthWrite: false,
+      transparent: true, alphaTest: 0.2, toneMapped: false,
+    }));
+    marker.userData.sceneMarker = true;
+    marker.visible = this.sceneMarkerVisibility[type];
+    marker.layers.set(SCENE_MARKER_LAYER);
+    marker.position.z = 0.65;
+    marker.scale.setScalar(0.045);
+    marker.center.set(0.5, 0.15);
+    marker.renderOrder = 100;
+    object.add(marker);
+  }
+
+  frameModuleEntry(entry: THREE.Vector3) {
+    const controls = this.orbitControls;
+    if (!controls) return;
+    this.cameraView = CameraView.Orthogonal;
+    this.cameraViewCache = {};
+    this.camera.up.set(0, 0, 1);
+    this.camera.position.copy(entry).add(new THREE.Vector3(10, -10, 10));
+    this.camera.near = 0.05;
+    this.camera.far = 50000;
+    this.camera.updateProjectionMatrix();
+    controls.target.copy(entry);
+    controls.enableRotate = true;
+    controls.update();
+  }
+
+  panSceneCamera(forward: number, sideways: number, delta: number) {
+    const controls = this.orbitControls;
+    if (!controls || (!forward && !sideways)) return;
+    const heading = this.camera.getWorldDirection(new THREE.Vector3());
+    heading.z = 0;
+    if (heading.lengthSq() < 1e-8) {
+      heading.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      heading.z = 0;
+    }
+    heading.normalize();
+    const right = new THREE.Vector3(heading.y, -heading.x, 0);
+    const speed = THREE.MathUtils.clamp(this.camera.position.distanceTo(controls.target), 6, 45);
+    const movement = heading.multiplyScalar(forward).addScaledVector(right, sideways)
+      .normalize().multiplyScalar(speed * Math.min(delta, 0.05));
+    controls.target.add(movement);
+    this.camera.position.add(movement);
+    this.camera.updateMatrixWorld(true);
+  }
+
+  private focusSceneObject(object: THREE.Object3D) {
+    const controls = this.orbitControls;
+    if (!controls) return;
+    const point = object.getWorldPosition(new THREE.Vector3());
+    const direction = this.camera.getWorldDirection(new THREE.Vector3());
+    const distance = this.camera.position.distanceTo(controls.target);
+    const damping = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+    controls.target.copy(point);
+    this.camera.position.copy(point).addScaledVector(direction, -distance);
+    controls.update();
+    controls.enableDamping = damping;
   }
 
   reorientCamera(view: CameraView) {
@@ -634,7 +767,9 @@ export class UI3DRenderer extends EventListenerModel {
     }
 
     // Prevent default behavior for camera view keys
+    if (typeof event.key !== "string") return;
     const key = event.key.toLowerCase();
+    if (this.sceneNavigation && ['w', 'a', 's', 'd'].includes(key) && !(key === 'w' && event.shiftKey)) return;
     
     switch(key) {
       case '1':
@@ -700,6 +835,7 @@ export class UI3DRenderer extends EventListenerModel {
       return;
     }
 
+    if (this.sceneNavigation) this.canvas.focus({ preventScroll: true });
     const offset = this.canvas.getBoundingClientRect();
     KotOR.Mouse.ButtonState = event.which;
     KotOR.Mouse.MouseDown = true;
@@ -715,6 +851,39 @@ export class UI3DRenderer extends EventListenerModel {
     this.pointerDownButton = event.which;
   }
 
+  pickSceneNode(clientX: number, clientY: number, includeVertices = true) {
+    if (!this.canvas) return undefined;
+    const offset = this.canvas.getBoundingClientRect();
+    KotOR.Mouse.Vector.x = ((clientX - offset.left) / offset.width) * 2 - 1;
+    KotOR.Mouse.Vector.y = -((clientY - offset.top) / offset.height) * 2 + 1;
+    this.raycaster.setFromCamera(KotOR.Mouse.Vector, this.camera);
+    const mask = this.raycaster.layers.mask;
+    if (this.sceneNavigation) this.raycaster.layers.enable(SCENE_MARKER_LAYER);
+    const intersects = this.raycaster.intersectObjects(this.selectable.children, true);
+    this.raycaster.layers.mask = mask;
+    const visible = this.sceneNavigation ? intersects.filter(({ object }) => {
+      for (let node: THREE.Object3D | null = object; node; node = node.parent) {
+        if (!node.visible) return false;
+      }
+      return true;
+    }) : intersects;
+    const candidates = includeVertices ? visible : visible.filter(({ object }) => object.userData.vertexIndex === undefined);
+    const hit = this.sceneNavigation
+      ? candidates.find(({ object }) => object.userData.vertexIndex !== undefined)
+        ?? candidates.find(({ object }) => object.userData.sceneMarker)
+        ?? candidates[0]
+      : candidates[0];
+    return hit?.object;
+  }
+
+  sceneObjectAt(clientX: number, clientY: number) {
+    if (this.disableSelection || this.transformControlsDragging) return undefined;
+    for (let node = this.pickSceneNode(clientX, clientY, false); node; node = node.parent) {
+      if (node.userData.forgeGameObject instanceof ForgeGameObject) return node.userData.forgeGameObject;
+    }
+    return undefined;
+  }
+
   onMouseUp(event: MouseEvent) {
     this.processEventListener('onMouseUp', [event]);
 
@@ -725,18 +894,7 @@ export class UI3DRenderer extends EventListenerModel {
       const dy = event.pageY - this.pointerDownY;
       const CLICK_THRESHOLD = 5;
       if((dx * dx + dy * dy) <= (CLICK_THRESHOLD * CLICK_THRESHOLD)){
-        const offset = this.canvas.getBoundingClientRect();
-        const mx = event.pageX - offset.left;
-        const my = event.pageY - offset.top;
-        KotOR.Mouse.Vector.x = ( mx / this.canvas.width ) * 2 - 1;
-        KotOR.Mouse.Vector.y = - ( my / this.canvas.height ) * 2 + 1;
-        this.raycaster.setFromCamera( KotOR.Mouse.Vector, this.camera );
-        const intersects = this.raycaster.intersectObjects( this.selectable.children, true );
-        if(intersects.length){
-          this.selectObject(intersects[0].object);
-        }else{
-          this.selectObject(undefined);
-        }
+        this.selectObject(this.pickSceneNode(event.clientX, event.clientY), this.sceneNavigation && event.detail === 2);
       }
     }
 
@@ -772,7 +930,8 @@ export class UI3DRenderer extends EventListenerModel {
         break;
       case 'walkmesh':
         this.group.rooms.children.forEach( (child) => {
-          ((child as KotOR.OdysseyModel3D).wok.mesh.material as THREE.Material).visible = !this.visibilityState[ObjectType.WALKMESH];
+          const mesh = child.userData.forgeGameObject?.walkmesh?.mesh;
+          if (mesh) mesh.visible = !this.visibilityState[ObjectType.WALKMESH];
         });
         break;
       case 'creature':
@@ -838,6 +997,7 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   addObjectToGroup(object: THREE.Object3D, group: GroupType) {
+    this.addSceneMarker(object, group);
     switch(group) {
       case GroupType.ROOMS:
         this.group[GroupType.ROOMS].add(object);
@@ -997,7 +1157,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.cameras.push(camera);
   }
 
-  selectObject(object: THREE.Object3D | undefined){
+  selectObject(object: THREE.Object3D | undefined, refocus = false){
     if(!object || this.disableSelection){
       this.selectionBox.visible = false;
       this.processEventListener('onSelect', [undefined]);
@@ -1058,6 +1218,7 @@ export class UI3DRenderer extends EventListenerModel {
     // Store the ForgeGameObject reference in selectionBox userData for easy access
     if(forgeGameObject){
       this.selectionBox.userData.forgeGameObject = forgeGameObject;
+      if (refocus) this.focusSceneObject(forgeGameObject.container);
       this.processEventListener('onSelect', [forgeGameObject]);
     } else {
       delete this.selectionBox.userData.forgeGameObject;
@@ -1276,7 +1437,7 @@ export class UI3DRenderer extends EventListenerModel {
       if(this.previewEnabled && this.previewCamera && this.canvas){
         const previewSize = this.previewSize;
         const x = this.width - previewSize - 10; // 10px margin from right
-        const y = 10; // 10px margin from top
+        const y = this.sceneNavigation ? 78 : 10; // Clear the scene marker toggles.
         
         // Save current viewport and scissor state
         const currentViewport = new THREE.Vector4();
@@ -1373,6 +1534,8 @@ export class UI3DRenderer extends EventListenerModel {
       this.scene.children[0].removeFromParent();
     }
     this.canvas = undefined;
+    this.sceneMarkerTextures.forEach(texture => texture.dispose());
+    this.sceneMarkerTextures.clear();
   }
 
 }

@@ -2,8 +2,9 @@ import { BrowserWindow, dialog } from "electron";
 import { ApplicationWindow } from "./ApplicationWindow";
 import { LauncherWindow } from "./LauncherWindow";
 import * as path from "path";
+import { existsSync } from "fs";
 //exec & execFile are used for launching the original games from the launcher
-import { execFile, exec } from "child_process";
+import { execFile, exec, spawn } from "child_process";
 
 export class WindowManager {
 
@@ -99,6 +100,24 @@ export class WindowManager {
       });
     });
     
+    ipcMain.handle('forge-open-blender', (_event, script: string) => new Promise<void>((resolve, reject) => {
+      if (typeof script !== 'string' || !path.isAbsolute(script) || path.basename(script) !== 'forge_room.py') {
+        reject(new Error('Invalid Forge Blender exchange path.'));
+        return;
+      }
+      const cwd = path.dirname(script);
+      const project = path.join(cwd, 'room.blend');
+      const args = existsSync(project) ? [project, '--python', script] : ['--python', script];
+      const child = spawn('blender', args, { cwd, detached: true, stdio: 'ignore' });
+      child.once('error', error => reject(new Error(
+        (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'Forge could not find Blender on PATH.' : error.message
+      )));
+      child.once('spawn', () => {
+        child.unref();
+        resolve();
+      });
+    }));
+
     ipcMain.handle('open-file-dialog', (event, data: Electron.OpenDialogOptions) => {
       return new Promise( (resolve, reject) => {
         dialog.showOpenDialog(data).then(result => {

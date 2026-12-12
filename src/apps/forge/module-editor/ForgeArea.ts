@@ -1,3 +1,4 @@
+import { findOverrideRoomAssets, loadOverrideRoom } from "@/apps/forge/module/roomAssets";
 import * as KotOR from "@/apps/forge/KotOR";
 import type { ForgeModule } from "@/apps/forge/module-editor/ForgeModule";
 import { AreaMap } from "@/module/AreaMap";
@@ -289,6 +290,7 @@ export class ForgeArea extends ForgeGameObject{
       const envAudio = this.are.getFieldByLabel('EnvAudio', strt.getFields()).getValue();
       const ambientScale = this.are.getFieldByLabel('AmbientScale', strt.getFields()).getValue();
       const room = new ForgeRoom(roomName);
+      room.layoutName = roomName;
       room.sourceStruct = strt;
       room.setArea(this);
       room.setContext(this.context);
@@ -361,6 +363,11 @@ export class ForgeArea extends ForgeGameObject{
     // this.audio.music.night = this.git.getFieldByLabel('MusicNight', areaPropsField).getValue();
     // AudioEngine.GetAudioEngine().setAreaAudioProperties(this.audio);
 
+    for (const instance of this.git.getFieldByLabel('List')?.childStructs ?? []) {
+      if (['TemplateResRef', 'XPosition', 'YPosition', 'ZPosition'].every(field => instance.hasField(field))) {
+        this.gitInstanceToForgeGameObject(instance, GroupType.ITEM);
+      }
+    }
     //Cameras
     if(cameras){
       for(let i = 0; i < cameras.childStructs.length; i++){
@@ -471,7 +478,10 @@ export class ForgeArea extends ForgeGameObject{
       if(this.layout){
         for (const room of this.rooms) {
           const layoutRoom = this.layout.rooms.find(entry => entry.name.toLowerCase() === room.roomName);
-          if (layoutRoom) room.position.copy(layoutRoom.position);
+          if (layoutRoom) {
+            room.position.copy(layoutRoom.position);
+            room.walkmeshOrigin.copy(layoutRoom.position);
+          }
         }
 
         // for(let i = 0; i < this.layout.doorhooks.length; i++){
@@ -523,6 +533,7 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   getNextCameraId(): number {
+    while (this.cameras.some(camera => camera.cameraID === this.nextCameraId)) this.nextCameraId++;
     return this.nextCameraId++;
   }
 
@@ -700,6 +711,7 @@ export class ForgeArea extends ForgeGameObject{
     const groups: { array: ForgeGameObject[]; group: GroupType }[] = [
       { array: this.cameras, group: GroupType.CAMERA },
       { array: this.doors, group: GroupType.DOOR },
+      { array: this.items, group: GroupType.ITEM },
       { array: this.placeables, group: GroupType.PLACEABLE },
       { array: this.triggers, group: GroupType.TRIGGER },
       { array: this.encounters, group: GroupType.ENCOUNTER },
@@ -728,13 +740,15 @@ export class ForgeArea extends ForgeGameObject{
    */
   async loadRooms(): Promise<void> {
     console.log('Loading Rooms');
+    const overrides = await findOverrideRoomAssets();
     // this.walkEdges = [];
     // this.walkFaces = [];
     
     for(let i = 0; i < this.rooms.length; i++){
       const room = this.rooms[i];
       try {
-        await room.load();
+        room.geometryAssets = await loadOverrideRoom(room.roomName, overrides);
+        await room.load(false);
         const model = room.model;
         
         if(model instanceof KotOR.OdysseyModel3D){

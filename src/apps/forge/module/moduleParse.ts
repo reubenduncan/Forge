@@ -10,6 +10,7 @@ export interface RawInstance {
 
 /** Per-type raw lists pulled from the GIT (+ room names from the ARE). */
 export interface RawModuleLists {
+  item?: RawInstance[];
   room?: string[];
   creature?: RawInstance[];
   door?: RawInstance[];
@@ -33,6 +34,7 @@ const TYPE_LABEL: Record<ComponentType, string> = {
   sound: "Sound",
   store: "Store",
   camera: "Camera",
+  item: "Item",
 };
 
 function labelFor(type: ComponentType, inst: RawInstance, index: number): string {
@@ -59,6 +61,7 @@ export function buildComponents(raw: RawModuleLists): ModuleComponent[] {
     "waypoint",
     "sound",
     "store",
+    "item",
     "camera",
   ];
 

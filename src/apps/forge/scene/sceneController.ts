@@ -16,6 +16,7 @@ let controller: TabModuleEditorState | null = null;
 export function getSceneController(): TabModuleEditorState {
   if (!controller) {
     controller = new TabModuleEditorState();
+    controller.ui3DRenderer.enableSceneNavigation();
   }
   return controller;
 }

@@ -16,7 +16,7 @@ import forgeIcon from "@/assets/icons/icon.png";
 
 /**
  * The Forge-first three-pane editor shell:
- *   left  = game file tree + module component tree
+ *   left  = module component tree + game file tree
  *   center = 3D scene / play-test viewport
  *   right = inspector
  */
@@ -36,15 +36,15 @@ export const ForgeShell: React.FC = () => {
         {/* Body: three-pane layout */}
         <div className="min-h-0 flex-1">
           <ResizablePanelGroup direction="horizontal">
-            {/* Left dock: file tree (top) + module tree (bottom) */}
+            {/* Left dock: module tree (top) + game file tree (bottom) */}
             <ResizablePanel defaultSize={20} minSize={12}>
               <ResizablePanelGroup direction="vertical">
                 <ResizablePanel defaultSize={50} minSize={15}>
-                  <FileTreePanel />
+                  <ModuleTreePanel />
                 </ResizablePanel>
                 <ResizableHandle />
                 <ResizablePanel defaultSize={50} minSize={15}>
-                  <ModuleTreePanel />
+                  <FileTreePanel />
                 </ResizablePanel>
               </ResizablePanelGroup>
             </ResizablePanel>

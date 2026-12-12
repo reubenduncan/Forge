@@ -1,3 +1,4 @@
+import { createSceneSession } from "./newScene";
 import { readSceneFolder } from "./sceneFolder";
 import * as KotOR from "@/KotOR";
 import { ModuleData } from "@/apps/forge/module/moduleTypes";
@@ -29,7 +30,7 @@ function readInstances(git: any, label: string, isCamera = false): RawInstance[]
         out.push({ cameraId: id != null ? Number(id) : undefined });
       } else {
         out.push({
-          resref: strField(s, "TemplateResRef"),
+          resref: strField(s, "TemplateResRef") ?? strField(s, "ResRef"),
           tag: strField(s, "Tag"),
         });
       }
@@ -71,6 +72,12 @@ export class RealModuleLoader implements ModuleLoader {
     signal?: AbortSignal,
     directoryHandle?: FileSystemDirectoryHandle
   ): Promise<ModuleData> {
+    if (container === "new") {
+      signal?.throwIfAborted();
+      const session = createSceneSession();
+      ModuleSession.set(session);
+      return session.data;
+    }
     const folder = container === "folder" ? await readSceneFolder(modulePath, directoryHandle) : undefined;
     let archive = folder?.archive as KotOR.RIMObject | KotOR.ERFObject | undefined;
     if (!archive) {

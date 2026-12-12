@@ -11,7 +11,8 @@ export type ComponentType =
   | "waypoint"
   | "sound"
   | "store"
-  | "camera";
+  | "camera"
+  | "item";
 
 export interface ModuleComponent {
   /** Stable id, unique within the module (e.g. "creature:3"). */
@@ -28,6 +29,7 @@ export interface ModuleComponent {
 export interface ModuleData {
   /** Module resref (file basename without extension). */
   name: string;
+  displayName?: string;
   /** Primary area resref (from the IFO area list / ARE). */
   areaResref?: string;
   /** Resrefs of the module-level GFFs for the inspector. */
@@ -52,6 +54,7 @@ export const COMPONENT_GROUPS: {
   { type: "waypoint", label: "Waypoints", selectionKind: "waypoint" },
   { type: "sound", label: "Sounds", selectionKind: "sound" },
   { type: "store", label: "Stores", selectionKind: "store" },
+  { type: "item", label: "Items", selectionKind: "item" },
   { type: "camera", label: "Cameras", selectionKind: "camera" },
 ];
 

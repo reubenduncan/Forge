@@ -13,7 +13,7 @@ export const LauncherConfig: any = {
     "type": "electron",
     "path": "forge/index.html", 
     "backgroundColor": "#212121",
-    "frameless": true,
+    "frameless": false,
     "fullscreen": false
   },
   "elements": [

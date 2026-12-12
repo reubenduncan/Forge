@@ -119,8 +119,8 @@ export async function buildSceneModule(
           console.warn("Could not load companion RIM", e);
         }
       }
-      const dialoguePath = payload.modulePath.replace(/\.(?:mod|rim)$/i, "_dlg.erf");
-      if (!payload.archives && dialoguePath !== payload.modulePath) {
+      const dialoguePath = payload.modulePath?.replace(/\.(?:mod|rim)$/i, "_dlg.erf");
+      if (!payload.archives && dialoguePath && dialoguePath !== payload.modulePath) {
         const buffer = await KotOR.GameFileSystem.readFile(dialoguePath).catch((): undefined => undefined);
         if (buffer?.length) {
           const dialogue = await new KotOR.ERFObject(buffer).load();
@@ -169,7 +169,8 @@ export async function buildSceneModule(
     // Inject LYT (room layout/positions) and VIS (room visibility) from the
     // module's own archive. The legacy ForgeArea sourced these from the scrapped
     // ProjectFileSystem; in the Forge-first flow they live in the loaded ERF/RIM.
-    await injectAreaLayoutAndVis(module.area, payload?.archive, session.data.areResref || areaResRef);
+    if (payload.layout) module.area.layout = payload.layout;
+    else await injectAreaLayoutAndVis(module.area, payload?.archive, session.data.areResref || areaResRef);
 
     // Link to the renderer and load the area geometry/objects into the scene.
     module.setContext(controller.ui3DRenderer);

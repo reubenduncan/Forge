@@ -1,3 +1,5 @@
+import { Vector3 } from "three";
+import { loadOverrideRoom } from "@/apps/forge/module/roomAssets";
 import { ForgeGameObject } from "@/apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@/apps/forge/KotOR";
 
@@ -6,6 +8,11 @@ export class ForgeRoom extends ForgeGameObject {
   ambientScale: number = 0;
   envAudio: number = 0;
   roomName: string;
+  layoutName?: string;
+  walkmeshOrigin = new Vector3();
+  editedGeometry = false;
+  walkmeshSource?: Uint8Array;
+  geometryAssets = new Map<number, Uint8Array>();
 
   model: KotOR.OdysseyModel3D | undefined;
   walkmesh: KotOR.OdysseyWalkMesh | undefined;
@@ -62,7 +69,8 @@ export class ForgeRoom extends ForgeGameObject {
     }
   }
 
-  async load(){
+  async load(refreshOverride = true){
+    if (refreshOverride) this.geometryAssets = await loadOverrideRoom(this.roomName);
     await this.loadModel(this.roomName);
     await this.loadWalkmesh(this.roomName);
     this.updateBoundingBox();
@@ -111,8 +119,14 @@ export class ForgeRoom extends ForgeGameObject {
   async loadWalkmesh(resRef = ''): Promise<KotOR.OdysseyWalkMesh | undefined> {
     try {
       const buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
+      this.walkmesh?.mesh?.removeFromParent();
+      this.walkmeshSource = buffer;
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
       this.walkmesh.name = resRef;
+      this.walkmesh.mesh.position.copy(this.walkmeshOrigin).negate();
+      this.walkmesh.mesh.visible = false;
+      this.walkmesh.mesh.raycast = () => {};
+      this.container.add(this.walkmesh.mesh);
       if(this.model){
         this.model.wok = this.walkmesh;
       }

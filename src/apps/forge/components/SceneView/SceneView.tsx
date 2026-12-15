@@ -81,7 +81,7 @@ function findComponentRef(
 }
 
 /** Center-pane 3D scene/module editor viewport. */
-export const SceneView: React.FC = () => {
+export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const openModule = useForgeStore((s) => s.openModule);
   const moduleData = useForgeStore((s) => s.moduleData);
   const selection = useForgeStore((s) => s.selection);
@@ -236,7 +236,7 @@ export const SceneView: React.FC = () => {
   }, [controller]);
 
   useEffect(() => {
-    if (preview || playMode) return;
+    if (!active || preview || playMode) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || controller.ui3DRenderer.transformControls?.dragging ||
         (event.target as HTMLElement)?.closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
@@ -255,10 +255,10 @@ export const SceneView: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [controller, preview, playMode]);
+  }, [active, controller, preview, playMode]);
 
   useEffect(() => {
-    if (preview || playMode) return;
+    if (!active || preview || playMode) return;
     const renderer = controller.ui3DRenderer;
     const keys = new Set<string>();
     const movement = new Set(["w", "a", "s", "d"]);
@@ -296,7 +296,7 @@ export const SceneView: React.FC = () => {
       window.removeEventListener("blur", clear);
       renderer.removeEventListener("onBeforeRender", move);
     };
-  }, [controller, preview, playMode]);
+  }, [active, controller, preview, playMode]);
 
   // Bridge store selection -> 3D (so selecting in the tree selects in the scene).
   useEffect(() => {

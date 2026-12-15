@@ -14,7 +14,6 @@ import { SceneTransform } from "./SceneTransform";
 import { ScenePlacement } from "./ScenePlacement";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { removeSceneObject, sceneObject, updateSceneLighting } from "@/apps/forge/scene/sceneEditing";
-import { resourceKey } from "@/apps/forge/module/moduleExport";
 import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
 import * as KotOR from "@/KotOR";
 
@@ -81,6 +80,10 @@ export const Inspector: React.FC = () => {
   }
 
   const session = ModuleSession.current;
+
+  if ((selection.data as { ext?: string })?.ext === "dlg") {
+    return <Header icon={<FileText className="h-4 w-4" />} title={selection.label ?? selection.id} subtitle="Dialogue" />;
+  }
 
   // --- Archive resource (inside a .bif / .mod / .rim / .erf) ---
   // Check before template routing so archive entries always load via ArchiveResourceView
@@ -253,14 +256,6 @@ const GFF_EXTS = new Set(["ifo", "are", "git", "gff", "dlg", "jrl", "fac", "gui"
 
 const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selection }) => {
   const archiveEntry = selection.data as ArchiveEntry & { isArchiveEntry: true };
-  const session = ModuleSession.current;
-  const source = session?.payload.modulePath as string | undefined;
-  const companion = source?.replace(/\.rim$/i, "_s.rim");
-  const dialogue = source?.replace(/\.(?:rim|mod)$/i, "_dlg.erf");
-  const playMode = useForgeStore(state => state.playMode);
-  const editable = archiveEntry.ext === "dlg" && !!source &&
-    [source.toLowerCase(), companion?.toLowerCase(), dialogue?.toLowerCase()].includes(archiveEntry.archivePath.toLowerCase());
-  const key = resourceKey(archiveEntry.resRef, archiveEntry.resType);
   const [loading, setLoading] = useState(false);
   const [gff, setGff] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -276,11 +271,6 @@ const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selectio
 
     (async () => {
       try {
-        const edited = editable && session.editedResources.get(key);
-        if (edited) {
-          if (!cancelled) setGff(edited.gff);
-          return;
-        }
         const provider = getArchiveProvider();
         const buffer = await provider.readResource(archiveEntry);
         if (cancelled) return;
@@ -324,12 +314,7 @@ const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selectio
       )}
       {gff && (
         <Section title="GFF Fields">
-          <GFFFieldsView struct={gff.RootNode} editing={editable && !playMode ? {
-            changed: () => {
-              session.editedResources.set(key, { resref: archiveEntry.resRef, type: archiveEntry.resType, gff });
-              session.revision++;
-            },
-          } : undefined} />
+          <GFFFieldsView struct={gff.RootNode} />
         </Section>
       )}
       {!isGff && !loading && !error && (

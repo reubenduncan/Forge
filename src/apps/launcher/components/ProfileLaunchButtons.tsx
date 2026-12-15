@@ -11,10 +11,12 @@ export interface ProfileLaunchButtonsProps {
 export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
   const profile = props.profile;
   const appContext = useApp();
-  const [profileCategoriesValue, setProfileCategories] = appContext.profileCategories;
+  const [profileCategoriesValue] = appContext.profileCategories;
   const isForge = profile.name == "KotOR Forge";
 
-  const [render, rerender] = useState(false);
+  const desktop = ApplicationProfile.ENV === ApplicationEnvironment.ELECTRON;
+  const [savedDirectory, setSavedDirectory] = useState<{ key: string; path: string }>();
+  const [directoryError, setDirectoryError] = useState("");
   const [selectValue, setSelectValue] = useState<any>("js");
   const [forgeSelectValue, setForgeSelectValue] = useState<any>();
   const forgeCompatibleProfiles = useMemo(
@@ -29,7 +31,33 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
     }
   }, [isForge, forgeCompatibleProfiles, forgeSelectValue]);
 
-  const isLocateRequired = (ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON && !!profile.locate_required) && !profile.directory
+  const forgeGame = forgeCompatibleProfiles.find((game: any) => game.key === forgeSelectValue) ?? forgeCompatibleProfiles[0];
+  const gameProfile = isForge ? forgeGame : profile;
+  const gameKey = gameProfile?.key;
+  const canChooseDirectory = desktop && isForge && (gameKey === "kotor" || gameKey === "tsl");
+  const directory = canChooseDirectory && savedDirectory?.key === gameKey ? savedDirectory?.path : gameProfile?.directory;
+
+  useEffect(() => {
+    setDirectoryError("");
+    if (!canChooseDirectory) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const path = await window.electron.getGameDirectory(gameKey);
+        if (active) setSavedDirectory(path ? { key: gameKey, path } : undefined);
+      } catch (error) {
+        if (active) setDirectoryError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [canChooseDirectory, gameKey]);
+
+  const isLocateRequired = desktop && !!profile.locate_required && !directory;
 
   const launchLabel = profile.category == 'game' ? 'PLAY' : 'OPEN';
 
@@ -40,7 +68,6 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
   }
 
   const onForgeSelectChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    console.log(e.target.value)
     setForgeSelectValue(e.target.value);
   }
 
@@ -54,43 +81,28 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
     btnLaunch();
   };
 
-  const btnLocate = () => {
-    if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-      window.electron.locate_game_directory(profile).then( (directory: string) => {
-        console.log('directory', directory);
-        if(directory){
-          ConfigClient.set(`Profiles.${profile.key}.directory`, directory);
-          profile.directory = directory;
-          rerender(!render);
-        }
-      }).catch( (e: any) => {
-        console.error(e);
-      });
-    }else{
-      // let handle = await window.showDirectoryPicker({
-      //   mode: "readwrite"
-      // });
-      // if(handle){
-      //   if ((await handle.requestPermission({ mode: 'readwrite' })) === 'granted') {
-      //     ConfigClient.set(`Profiles.${profile.key}.directory_handle`, handle);
-      //     buildProfileElement(ConfigClient.get(`Profiles.${profile.key}`));
-      //     setLauncherOption(profile.key);
-      //   }
-      // }
+  const btnLocate = async () => {
+    setDirectoryError("");
+    try {
+      const path = await window.electron.locate_game_directory({ key: gameKey, directory });
+      if (!path) return;
+      gameProfile.directory = path;
+      ConfigClient.set(`Profiles.${gameKey}.directory`, path);
+      setSavedDirectory({ key: gameKey, path });
+    } catch (error) {
+      setDirectoryError(error instanceof Error ? error.message : String(error));
     }
   };
 
   const btnLaunch = () => {
     let clean_profile = Object.assign({}, profile);
     if(isForge){
-      const effectiveGameKey = forgeSelectValue || forgeCompatibleProfiles[0]?.key;
-      let clean_game_profile = Object.assign({}, forgeCompatibleProfiles.find( (p: any) => p.key == effectiveGameKey));
-      if (!clean_game_profile?.key) return;
+      if (!gameKey) return;
       if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-        clean_profile.key = clean_game_profile.key;
+        clean_profile.key = gameKey;
         window.electron.launchProfile(clean_profile);
       }else{
-        window.open(`/${clean_profile.launch.path}?key=${clean_game_profile.key}`);
+        window.open(`/${clean_profile.launch.path}?key=${gameKey}`);
       }
     }else{
       if(hasExecutableSupport && selectValue == 'executable'){
@@ -105,10 +117,13 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
     }
   };
 
+  const directoryMessage = directoryError && <span role="alert" className="launch-directory-error">{directoryError}</span>;
+
   if(isLocateRequired){
     return (
       <div className="launch-btns">
         <a href="#" className="btn-launch locate" key="launch-btn-locate" onClick={onLocateClick}>LOCATE</a>
+        {directoryMessage}
       </div>
     );
   }else{
@@ -135,6 +150,13 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
         }
         <div className="launch-btns">
           <a href="#" className="btn-launch" key="launch-btn-launch" onClick={onLaunchClick}>{launchLabel}</a>
+          {canChooseDirectory && (
+            <button className="launch-directory-button" type="button" title={directory}
+              onClick={() => void btnLocate()}>
+              {directory ? "Change Game Folder…" : "Choose Game Folder…"}
+            </button>
+          )}
+          {directoryMessage}
         </div>
       </>  
     );

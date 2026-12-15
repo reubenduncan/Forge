@@ -45,3 +45,16 @@ a.btn-launch:hover, a.btn-launch-executable:hover {
     border: 1px solid #212121;
   }
 }
+.launch-directory-button, .launch-directory-error {
+  padding: 6px 10px;
+  background: #212121;
+  color: white;
+  border: 1px solid #666;
+  border-radius: 3px;
+}
+
+.launch-directory-error {
+  display: block;
+  max-width: 360px;
+  margin-top: 4px;
+}

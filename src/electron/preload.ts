@@ -6,13 +6,8 @@ const query = new URLSearchParams(window.location.search);
 contextBridge.exposeInMainWorld(
   'dialog', 
   {
-    locateDirectoryDialog: (profile: any) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('locate-game-directory', profile).then((response) => {
-          resolve(response);
-        });
-      })
-    },
+    locateDirectoryDialog: (profile: any) =>
+      ipcRenderer.invoke('locate-game-directory', profile),
     showOpenDialog: (options: Electron.OpenDialogOptions) =>
       ipcRenderer.invoke('open-file-dialog', options),
     showSaveDialog: (...args: any[]) => {
@@ -158,13 +153,8 @@ contextBridge.exposeInMainWorld(
         });
       })
     },
-    locate_game_directory: (profile: any) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('locate-game-directory', profile).then((response) => {
-          resolve(response);
-        });
-      })
-    },
+    getGameDirectory: (key: string) => ipcRenderer.invoke('get-game-directory', key),
+    locate_game_directory: (profile: any) => ipcRenderer.invoke('locate-game-directory', profile),
     launchProfile: (profile: any) => {
       ipcRenderer.send('launch_profile', profile);
     },

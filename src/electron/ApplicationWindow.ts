@@ -9,13 +9,15 @@ export class ApplicationWindow {
   profile: any;
 
   constructor(profile: any = {}){
+    // The launcher uses the selected game's key for Forge.
+    const isForge = profile.launch.path === 'forge/index.html';
     // Create the browser window.
     this.browserWindow = new BrowserWindow({
       width: profile.width ? profile.width : 1200, 
       height: profile.height ? profile.height : 600,
       fullscreen: profile.settings?.fullscreen.value != undefined ? profile.settings?.fullscreen.value : profile.settings?.fullscreen.defaultValue,
       // Saved Forge launcher profiles may still request a frameless window.
-      frame: profile.key === 'forge' || !profile.launch.frameless,
+      frame: isForge || !profile.launch.frameless,
       title: profile.name,
       backgroundColor: profile.launch.backgroundColor,
       autoHideMenuBar: false,

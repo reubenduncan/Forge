@@ -15,19 +15,12 @@ export interface ChooseDirResult {
  * is responsible for re-initializing the engine (typically a page reload).
  */
 export async function chooseGameDirectory(): Promise<ChooseDirResult> {
-  const res = await ForgeFileSystem.showOpenDirectoryDialog({
-    title: "Select Game Directory",
-    mode: "readwrite",
-  });
-  if ((res as any).cancelled || (!res.path && !res.handle)) {
-    return { ok: false };
-  }
-
   const profile = KotOR.ApplicationProfile.profile || {};
   const key = profile.key || "kotor";
 
   if (KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON) {
-    const path = res.path as string;
+    const path = await window.electron.locate_game_directory({ key, directory: profile.directory });
+    if (!path) return { ok: false };
     KotOR.ApplicationProfile.directory = path;
     profile.directory = path;
     try {
@@ -39,6 +32,8 @@ export async function chooseGameDirectory(): Promise<ChooseDirResult> {
     return { ok: true, path };
   }
 
+  const res = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Select Game Directory", mode: "readwrite" });
+  if (!res?.handle) return { ok: false };
   const handle = res.handle as FileSystemDirectoryHandle;
   KotOR.ApplicationProfile.directoryHandle = handle;
   profile.directory_handle = handle;

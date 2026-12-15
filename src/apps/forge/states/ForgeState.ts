@@ -223,23 +223,25 @@ export class ForgeState {
 
   static async VerifyGameDirectory(onVerified: Function, onError: Function){
     if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-      // let validated = await KotOR.GameFileSystem.validateDirectory(KotOR.ApplicationProfile.rootDirectory);
-      if(KotOR.ApplicationProfile.directory && await KotOR.GameFileSystem.exists('chitin.key')){
-        onVerified();
-      }else{
-        try{
-          let dir = await (window as any).dialog.locateDirectoryDialog();
-          if(dir){
-            KotOR.ApplicationProfile.profile.directory = dir;
-            onVerified();
-          }else{
-            console.error('no directory');
-          }
-
-        }catch(e: any){
-          console.error(e);
+      const profile = KotOR.ApplicationProfile.profile;
+      try {
+        const saved = await window.electron.getGameDirectory(profile.key);
+        KotOR.ApplicationProfile.directory = saved || profile.directory;
+        if (KotOR.ApplicationProfile.directory && await KotOR.GameFileSystem.exists('chitin.key')) {
+          profile.directory = KotOR.ApplicationProfile.directory;
+          onVerified();
+          return;
         }
+        const directory = await window.electron.locate_game_directory({ key: profile.key, directory: profile.directory });
+        if (directory) {
+          KotOR.ApplicationProfile.directory = profile.directory = directory;
+          onVerified();
+          return;
+        }
+      } catch (error) {
+        console.error('Could not open the game directory', error);
       }
+      onError();
     }else{
       if(KotOR.ApplicationProfile.directoryHandle){
         let validated = await KotOR.GameFileSystem.validateDirectoryHandle(KotOR.ApplicationProfile.directoryHandle);

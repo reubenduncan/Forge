@@ -1,10 +1,26 @@
-import { BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 import { ApplicationWindow } from "./ApplicationWindow";
 import { LauncherWindow } from "./LauncherWindow";
 import * as path from "path";
 import { existsSync } from "fs";
+import { readFile, writeFile } from "fs/promises";
 //exec & execFile are used for launching the original games from the launcher
 import { execFile, exec, spawn } from "child_process";
+
+function gameDirectoryPreference(key: unknown) {
+  if (key === 'kotor' || key === 'tsl') return path.join(app.getPath('userData'), `game-directory-${key}.txt`);
+}
+
+async function readGameDirectory(key: unknown) {
+  const preference = gameDirectoryPreference(key);
+  if (!preference) return undefined;
+  try {
+    return await readFile(preference, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return undefined;
+  }
+}
 
 export class WindowManager {
 
@@ -88,18 +104,24 @@ export class WindowManager {
       return false;
     });
     
-    ipcMain.handle('locate-game-directory', (event, data) => {
-      return new Promise( (resolve, reject) => {
-        dialog.showOpenDialog({title: 'KotOR Game Install Folder', properties: ['openDirectory', 'createDirectory']}).then(result => {
-          if(result.filePaths.length && !result.canceled){
-            resolve(result.filePaths[0]);
-          }
-        }).catch(err => {
-          reject(err)
-        });
+    ipcMain.handle('get-game-directory', (_event, key: unknown) => readGameDirectory(key));
+
+    ipcMain.handle('locate-game-directory', async (_event, profile?: { key?: string; directory?: string }) => {
+      const result = await dialog.showOpenDialog({
+        title: 'KotOR Game Install Folder',
+        properties: ['openDirectory'],
+        defaultPath: await readGameDirectory(profile?.key) ?? profile?.directory ?? undefined,
       });
+      const directory = result.filePaths[0];
+      if (result.canceled || !directory) return undefined;
+      if (!existsSync(path.join(directory, 'chitin.key'))) {
+        throw new Error('Select the game installation folder that contains chitin.key.');
+      }
+      const preference = gameDirectoryPreference(profile?.key);
+      if (preference) await writeFile(preference, directory, 'utf8');
+      return directory;
     });
-    
+
     ipcMain.handle('forge-open-blender', (_event, script: string) => new Promise<void>((resolve, reject) => {
       if (typeof script !== 'string' || !path.isAbsolute(script) || path.basename(script) !== 'forge_room.py') {
         reject(new Error('Invalid Forge Blender exchange path.'));

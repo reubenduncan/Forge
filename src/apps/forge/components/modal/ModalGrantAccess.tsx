@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { useEffectOnce } from "@/apps/forge/helpers/UseEffectOnce";
+import React, { useState } from "react";
+import { chooseGameDirectory } from "@/apps/forge/settings/gameSettings";
 import { ForgeState } from "@/apps/forge/states/ForgeState";
 import { useApp } from "@/apps/forge/context/AppContext";
 import GrantAccessModalContent from "@/apps/common/components/grantAccess/GrantAccessModalContent";
@@ -16,18 +16,19 @@ export const ModalGrantAccess = function(props: ModalGrantAccessProps){
   const appContext = useApp();
   const [showGrantModal, setShowGrantModal] = appContext.showGrantModal;
 
-  useEffect(() => {
-  }, []);
+  const [error, setError] = useState("");
+  const desktop = KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON;
 
-  
-
-  useEffectOnce( () => {
-    return () => {
-      //Deconstructor
+  const onBtnGrant = async () => {
+    if (desktop) {
+      setError("");
+      try {
+        if ((await chooseGameDirectory()).ok) props.onUserGrant();
+      } catch (error) {
+        setError(error instanceof Error ? error.message : String(error));
+      }
+      return;
     }
-  });
-
-  const onBtnGrant = async (e: React.MouseEvent<HTMLButtonElement>) => {
     let handle = await KotOR.GameFileSystem.showRequestDirectoryDialog();
     if(handle){
       KotOR.ApplicationProfile.directoryHandle = handle;
@@ -57,10 +58,12 @@ export const ModalGrantAccess = function(props: ModalGrantAccessProps){
       <div className="modal-grant-access">
         <div className="modal-content-wrapper">
           <h1>Grant Access</h1>
-          <GrantAccessModalContent gameKey={KotOR.ApplicationProfile.GameKey} />
+          {desktop ? <p>Choose the game installation folder that contains chitin.key.</p> :
+            <GrantAccessModalContent gameKey={KotOR.ApplicationProfile.GameKey} />}
+          {error && <p role="alert">{error}</p>}
         </div>
         <div className="modal-button-wrapper">
-          <button id="btn-grant-access" className="modal-button grant" onClick={onBtnGrant}>Grant Access</button>
+          <button id="btn-grant-access" className="modal-button grant" onClick={onBtnGrant}>{desktop ? "Choose Game Folder…" : "Grant Access"}</button>
           <button id="btn-quit" className="modal-button quit" onClick={onBtnClose}>Quit</button>
         </div>
       </div>

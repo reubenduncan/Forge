@@ -16,12 +16,13 @@ interface ElectronContextBridge {
   isMac: () => boolean;
   minimize: (profile?: any) => Promise<any>;
   maximize: (profile?: any) => Promise<any>;
-  locate_game_directory: (profile: any) => Promise<string>;
+  getGameDirectory: (key: string) => Promise<string | undefined>;
+  locate_game_directory: (profile: any) => Promise<string | undefined>;
   launchProfile: (profile: any) => Promise<any>;
 }
 
 interface DialogContextBridge extends Electron.Dialog {
-  locateDirectoryDialog: (profile?: any) => Promise<string>
+  locateDirectoryDialog: (profile?: any) => Promise<string | undefined>
 }
 
 declare global {

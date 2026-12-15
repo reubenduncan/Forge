@@ -851,7 +851,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.pointerDownButton = event.which;
   }
 
-  pickSceneNode(clientX: number, clientY: number, includeVertices = true) {
+  private pickSceneNode(clientX: number, clientY: number) {
     if (!this.canvas) return undefined;
     const offset = this.canvas.getBoundingClientRect();
     KotOR.Mouse.Vector.x = ((clientX - offset.left) / offset.width) * 2 - 1;
@@ -867,21 +867,12 @@ export class UI3DRenderer extends EventListenerModel {
       }
       return true;
     }) : intersects;
-    const candidates = includeVertices ? visible : visible.filter(({ object }) => object.userData.vertexIndex === undefined);
     const hit = this.sceneNavigation
-      ? candidates.find(({ object }) => object.userData.vertexIndex !== undefined)
-        ?? candidates.find(({ object }) => object.userData.sceneMarker)
-        ?? candidates[0]
-      : candidates[0];
+      ? visible.find(({ object }) => object.userData.vertexIndex !== undefined)
+        ?? visible.find(({ object }) => object.userData.sceneMarker)
+        ?? visible[0]
+      : visible[0];
     return hit?.object;
-  }
-
-  sceneObjectAt(clientX: number, clientY: number) {
-    if (this.disableSelection || this.transformControlsDragging) return undefined;
-    for (let node = this.pickSceneNode(clientX, clientY, false); node; node = node.parent) {
-      if (node.userData.forgeGameObject instanceof ForgeGameObject) return node.userData.forgeGameObject;
-    }
-    return undefined;
   }
 
   onMouseUp(event: MouseEvent) {

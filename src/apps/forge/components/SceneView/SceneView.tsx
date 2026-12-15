@@ -1,4 +1,3 @@
-import { SceneObjectMenu } from "./SceneObjectMenu";
 import { SceneMarkerControls } from "./SceneMarkerControls";
 import { Plane, Raycaster, Vector2, Vector3 } from "three";
 import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
@@ -555,16 +554,7 @@ export const SceneView: React.FC = () => {
           setSceneError(null);
           setPlacingEntry(false);
         }}>
-        <SceneObjectMenu objectAt={event => {
-          const renderer = controller.ui3DRenderer;
-          if (preview || building || placingEntry || event.target !== renderer.canvas) return undefined;
-          if (Math.hypot(event.pageX - renderer.pointerDownX, event.pageY - renderer.pointerDownY) > 5) return undefined;
-          return renderer.sceneObjectAt(event.clientX, event.clientY);
-        }}>
-          <div className="h-full w-full">
-            <UI3DRendererView context={controller.ui3DRenderer} />
-          </div>
-        </SceneObjectMenu>
+        <UI3DRendererView context={controller.ui3DRenderer} />
         {moduleData && !preview && <SceneMarkerControls renderer={controller.ui3DRenderer} />}
         {placingEntry && !sceneError && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-background p-2 text-xs">
           Click a walkable surface to place the entry point.

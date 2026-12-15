@@ -350,9 +350,9 @@ export class ForgeEncounter extends ForgeGameObject {
     const geometryField = instance.addField(new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Geometry'));
     for(let i = 0, len = this.vertices.length; i < len; i++){
       const geometryStruct = new KotOR.GFFStruct(3);
-      geometryStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'PointX', this.vertices[i].x));
-      geometryStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'PointY', this.vertices[i].y));
-      geometryStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'PointZ', this.vertices[i].z));
+      geometryStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'X', this.vertices[i].x));
+      geometryStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'Y', this.vertices[i].y));
+      geometryStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'Z', this.vertices[i].z));
       geometryField?.addChildStruct(geometryStruct);
     }
     const spawnPointListField = instance.addField(new KotOR.GFFField(KotOR.GFFDataType.LIST, 'SpawnPointList'));
@@ -377,7 +377,9 @@ export class ForgeEncounter extends ForgeGameObject {
     if(geometryField){
       for(let i = 0, len = geometryField.getChildStructs().length; i < len; i++){
         const geometryStruct = geometryField.getChildStructs()[i];
-        this.vertices.push(new THREE.Vector3(geometryStruct.getFieldByLabel('PointX').getValue() as number, geometryStruct.getFieldByLabel('PointY').getValue() as number, geometryStruct.getFieldByLabel('PointZ').getValue() as number));
+        const coordinate = (axis: string) =>
+          (geometryStruct.getFieldByLabel(axis) ?? geometryStruct.getFieldByLabel('Point' + axis)).getValue() as number;
+        this.vertices.push(new THREE.Vector3(coordinate('X'), coordinate('Y'), coordinate('Z')));
       }
     }
     this.spawnPointList = [];

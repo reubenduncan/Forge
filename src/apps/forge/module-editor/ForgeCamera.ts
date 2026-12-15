@@ -71,7 +71,7 @@ export class ForgeCamera extends ForgeGameObject {
     this.cameraID = strt.getFieldByLabel('CameraID').getValue() as number;
     this.fov = strt.getFieldByLabel('FieldOfView').getValue() as number;
     this.height = strt.getFieldByLabel('Height').getValue() as number;
-    this.micRange = strt.getFieldByLabel('MicRange').getValue() as number;
+    this.micRange = strt.getFieldByLabel('MicRange')?.getValue() ?? 0;
     this.quaternion.copy(strt.getFieldByLabel('Orientation').getOrientation() as THREE.Quaternion);
     this.pitch = strt.getFieldByLabel('Pitch').getValue() as number;
     this.position.copy(strt.getFieldByLabel('Position').getVector() as THREE.Vector3);

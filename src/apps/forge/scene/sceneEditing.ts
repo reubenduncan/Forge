@@ -138,9 +138,11 @@ export function beginVertexEdit(object: ForgeTrigger | ForgeEncounter, index: nu
       object.vertices[index].copy(position);
       void object.load();
     }
-    point.getFieldByLabel("PointX").setValue(position.x);
-    point.getFieldByLabel("PointY").setValue(position.y);
-    point.getFieldByLabel("PointZ").setValue(position.z);
+    for (const axis of ["x", "y", "z"] as const) {
+      const label = axis.toUpperCase();
+      const field = object instanceof ForgeEncounter ? point.getFieldByLabel(label) : undefined;
+      (field ?? point.getFieldByLabel("Point" + label)).setValue(position[axis]);
+    }
     object.updateBoundingBox();
   };
   return () => {

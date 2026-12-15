@@ -34,9 +34,9 @@ async function collectResources(session: ModuleSession) {
   set(areResref, RT.are, area.are.getExportBuffer());
   set(gitResref, RT.git, area.git.getExportBuffer());
   if (session.payload.pth) set(areResref, RT.pth, session.payload.pth.getExportBuffer(), "companion");
-  for (const { resref, type, gff } of session.editedResources.values()) {
+  for (const { resref, type, gff, part } of session.editedResources.values()) {
     const dialogue = session.payload.dialogueArchive?.hasResource(resref, type);
-    set(resref, type, gff.getExportBuffer(), dialogue ? "dialogue" : "companion");
+    set(resref, type, gff.getExportBuffer(), part ?? (dialogue ? "dialogue" : "companion"));
   }
 
   for (const texture of session.geometryTextures.values()) set(texture.resref, texture.type, texture.buffer, "companion");

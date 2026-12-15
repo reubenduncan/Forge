@@ -1,4 +1,5 @@
 import { SceneHistory } from "@/apps/forge/scene/SceneHistory";
+import type { ResourcePart } from "./sceneFolder";
 import type { GFFObject } from "@/resource/GFFObject";
 import type { ModuleData } from "@/apps/forge/module/moduleTypes";
 
@@ -6,6 +7,7 @@ interface EditedResource {
   resref: string;
   type: number;
   gff: GFFObject;
+  part?: ResourcePart;
 }
 
 export const GIT_LIST_LABELS: Record<string, string> = {

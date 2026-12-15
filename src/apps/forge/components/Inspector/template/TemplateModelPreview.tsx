@@ -110,7 +110,7 @@ function prepareModel(model: KotOR.OdysseyModel3D) {
   };
 }
 
-export const TemplateModelPreview: React.FC<{ modelResref: string | null }> = ({ modelResref }) => {
+export const TemplateModelPreview: React.FC<{ modelResref: string | null; loadModel?: () => Promise<KotOR.OdysseyModel> }> = ({ modelResref, loadModel }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<ReturnType<typeof createPreview> | null>(null);
   const [model, setModel] = useState<ReturnType<typeof prepareModel> | null>(null);
@@ -146,7 +146,7 @@ export const TemplateModelPreview: React.FC<{ modelResref: string | null }> = ({
     let loaded: KotOR.OdysseyModel3D | undefined;
     const load = async () => {
       try {
-        const raw = await KotOR.MDLLoader.loader.load(modelResref);
+        const raw = await (loadModel ? loadModel() : KotOR.MDLLoader.loader.load(modelResref));
         if (cancelled) return;
         if (!raw) {
           setStatus("Model not found");
@@ -173,7 +173,7 @@ export const TemplateModelPreview: React.FC<{ modelResref: string | null }> = ({
       } catch (error) {
         if (!cancelled) {
           console.warn("TemplateModelPreview: failed to load", modelResref, error);
-          setStatus(`Failed to load: ${modelResref}`);
+          setStatus(error instanceof Error ? error.message : `Failed to load: ${modelResref}`);
         }
       }
     };
@@ -184,7 +184,7 @@ export const TemplateModelPreview: React.FC<{ modelResref: string | null }> = ({
       loaded?.removeFromParent();
       loaded?.dispose();
     };
-  }, [modelResref]);
+  }, [modelResref, loadModel]);
 
   const playbackStartFrame = useRef(0);
   useEffect(() => {

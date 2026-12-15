@@ -1,8 +1,9 @@
+import { createModuleDialogue } from "@/apps/forge/components/Dialogue/dialogueSource";
 import * as KotOR from "@/apps/forge/KotOR";
 import { openRoomInBlender, type BlenderExchange } from "@/apps/forge/module/roomBlender";
 import { BlenderReload } from "@/apps/forge/components/Inspector/BlenderReload";
 import React, { useState } from "react";
-import { Plus } from "lucide-react";
+import { MessageSquare, Plus } from "lucide-react";
 import { MODULE_COMPONENT_ICONS } from "@/apps/forge/module/componentIcons";
 import { COMPONENT_GROUPS } from "@/apps/forge/module/moduleTypes";
 import { ScenePlacement } from "@/apps/forge/components/Inspector/ScenePlacement";
@@ -29,6 +30,18 @@ export function AddSceneObjectMenu({ ready, children }: AddSceneObjectMenuProps)
           <Button size="sm" variant="ghost" className="h-6 gap-1 px-2 [&_svg]:size-3" disabled={busy || playMode}><Plus /> Add</Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => {
+            setError("");
+            setRoomsOpen(false);
+            try {
+              createModuleDialogue();
+            } catch (error) {
+              setError(error instanceof Error ? error.message : String(error));
+            }
+          }}>
+            <MessageSquare />
+            New Dialogue
+          </DropdownMenuItem>
           {KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON && (
             <DropdownMenuItem disabled={!!exchange} onSelect={async () => {
               setError("");

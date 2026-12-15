@@ -1,3 +1,5 @@
+import { ResourcePreview, supportsResourcePreview } from "./ResourcePreview";
+import { readSelectedResource, selectionResource } from "@/apps/forge/fs/selectedResource";
 import { SceneResourceReference } from "./SceneResourceReference";
 import { RoomGeometry } from "./RoomGeometry";
 import React, { useEffect, useReducer, useState } from "react";
@@ -8,7 +10,6 @@ import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { GFFFieldsView } from "@/apps/forge/components/Inspector/GFFFieldsView";
 import { TemplateEditor } from "@/apps/forge/components/Inspector/template/TemplateEditor";
 import { TEMPLATE_SCHEMAS } from "@/apps/forge/components/Inspector/template/schemas";
-import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
 import { getInspectedDialogue, loadDialogue, selectedDialogue, subscribeToDialogueInspection } from "@/apps/forge/components/Dialogue/dialogueSource";
 import { mapExtToSelectionKind } from "@/apps/forge/fs/resourceKinds";
 import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
@@ -88,7 +89,7 @@ export const Inspector: React.FC = () => {
   const kind = ext ? mapExtToSelectionKind(ext) : selection.kind;
   const schema = TEMPLATE_SCHEMAS[kind];
 
-  if (kind === "gff" || (entry?.isArchiveEntry && !schema)) {
+  if (kind === "gff" || ext === "jrl" || supportsResourcePreview(ext) || (entry?.isArchiveEntry && !schema)) {
     return <ResourceView key={selection.id} selection={selection} isGff={kind === "gff"} />;
   }
 
@@ -269,9 +270,8 @@ const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({
         if (dialogue) {
           original = getInspectedDialogue(dialogue) ?? await loadDialogue(dialogue);
         } else {
-          const buffer = archived
-            ? await getArchiveProvider().readResource(entry)
-            : await KotOR.GameFileSystem.readFile(path);
+          const resource = selectionResource(selection);
+          const buffer = resource ? await readSelectedResource(resource) : await KotOR.GameFileSystem.readFile(path);
           if (!buffer?.length) throw new Error("Empty resource");
           original = new KotOR.GFFObject(buffer);
         }
@@ -306,13 +306,8 @@ const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({
       )}
       {error && <p role="alert" className="px-3 py-1 text-xs text-destructive">{error}</p>}
       {gff && <Section title="GFF Fields"><GFFFieldsView struct={gff.RootNode} /></Section>}
-      {!isGff && (
-        <Section title="Preview">
-          <div className="px-3 py-2 text-[11px] text-muted-foreground">
-            A preview for this resource type is not yet available.
-          </div>
-        </Section>
-      )}
+      {!isGff && entry && supportsResourcePreview(entry.ext) && <ResourcePreview entry={entry} />}
+
     </div>
   );
 };

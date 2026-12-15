@@ -6,7 +6,6 @@ import { DialogueVoicePreview } from "./DialogueVoicePreview";
 import * as KotOR from "@/KotOR";
 import { Button } from "@/apps/forge/ui/button";
 import { GFFFieldsView } from "@/apps/forge/components/Inspector/GFFFieldsView";
-import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { resourceKey } from "@/apps/forge/module/moduleExport";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
@@ -14,7 +13,7 @@ import {
   addLink, addNode, branches, canMoveBranch, deleteNode, moveBranch, nodes, nodeText, opposite, setField, shiftLink,
   type DialogueLink, type NodeRef,
 } from "./dialogueGraph";
-import { loadDialogue, moduleDialogues, publishDialogueInspection, saveDialogueFile, type DialogueSource } from "./dialogueSource";
+import { loadDialogue, moduleDialogueSelection, useModuleDialogues, publishDialogueInspection, saveDialogueFile, type DialogueSource } from "./dialogueSource";
 
 const DT = KotOR.GFFDataType;
 const control = "min-w-0 rounded border border-border bg-background px-2 py-1 text-xs focus:border-primary";
@@ -200,16 +199,10 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const playMode = useForgeStore(state => state.playMode);
-  const [, moduleLoaded] = useState(0);
+  const setSelection = useForgeStore(state => state.setSelection);
   useForgeStore(state => state.moduleData);
-  useEffect(() => {
-    const controller = getSceneController();
-    const refresh = () => moduleLoaded(n => n + 1);
-    controller.addEventListener("onModuleLoaded", refresh);
-    return () => { controller.removeEventListener("onModuleLoaded", refresh); };
-  }, []);
   const session = ModuleSession.current;
-  const moduleSources = session ? moduleDialogues(session) : [];
+  const moduleSources = useModuleDialogues();
 
   useEffect(() => {
     let active = true;
@@ -220,9 +213,9 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
     setError("");
     setStatus("");
     setDocument(undefined);
-    if (!source) return;
+    if (!source) { setLoading(false); return; }
     const cached = documents.current.get(source.id);
-    if (cached && cached.source.session === source.session) {
+    if (cached && !source.session) {
       cached.source = source;
       setDocument({ ...cached });
       publishDialogueInspection(source, cached.gff);
@@ -262,7 +255,9 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
     if (doc.source.resource && doc.source.session === ModuleSession.current) {
       const resref = doc.source.resource;
       const type = KotOR.ResourceTypes.dlg;
-      doc.source.session.editedResources.set(resourceKey(resref, type), { resref, type, gff: doc.gff });
+      const key = resourceKey(resref, type);
+      const part = doc.source.session.editedResources.get(key)?.part;
+      doc.source.session.editedResources.set(key, { resref, type, gff: doc.gff, part });
       doc.source.session.revision++;
     }
     publishDialogueInspection(doc.source, doc.gff);
@@ -324,7 +319,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
         if (file) open({ id: `picked-dlg:${crypto.randomUUID()}`, name: file.name, read: async () => new Uint8Array(await file.arrayBuffer()) });
       }} />
       {moduleSources.length > 0 && <select aria-label="Module dialogue" className={control} value=""
-        onChange={event => { const next = moduleSources.find(item => item.id === event.currentTarget.value); if (next) open(next); }}>
+        onChange={event => { const next = moduleSources.find(item => item.id === event.currentTarget.value); if (next) setSelection(moduleDialogueSelection(next)); }}>
         <option value="">Open Module Dialogue…</option>
         {moduleSources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>}

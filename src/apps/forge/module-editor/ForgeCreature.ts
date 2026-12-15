@@ -285,6 +285,9 @@ export class ForgeCreature extends ForgeGameObject {
 
   async load(){
     this.loadAppearance();
+    this.templateSlots.armorItem = undefined;
+    this.templateSlots.leftHandItem = undefined;
+    this.templateSlots.rightHandItem = undefined;
     await this.loadEquipment(KotOR.ModuleCreatureArmorSlot.ARMOR);
     await this.loadEquipment(KotOR.ModuleCreatureArmorSlot.LEFTHAND);
     await this.loadEquipment(KotOR.ModuleCreatureArmorSlot.RIGHTHAND);
@@ -488,11 +491,11 @@ export class ForgeCreature extends ForgeGameObject {
           level: struct.getFieldByLabel('ClassLevel').getValue() || 1,
           knownList0: [],
         };
-        const knownList0 = struct.getFieldByLabel('KnownList0').getChildStructs().map( (struct) => {
+        const knownList0 = (struct.getFieldByLabel('KnownList0')?.getChildStructs() ?? []).map( (struct) => {
           const knownSpellEntry: KnownSpellEntry = {
             spell: struct.getFieldByLabel('Spell').getValue() || 0,
-            spellMetaMagic: struct.getFieldByLabel('SpellMetaMagic').getValue() || 0,
-            spellFlags: struct.getFieldByLabel('SpellFlags').getValue() || 0,
+            spellMetaMagic: struct.getFieldByLabel('SpellMetaMagic')?.getValue() || 0,
+            spellFlags: struct.getFieldByLabel('SpellFlags')?.getValue() || 0,
           };
           return knownSpellEntry;
         });
@@ -527,12 +530,15 @@ export class ForgeCreature extends ForgeGameObject {
     if(root.hasField('Disarmable')){
       this.disarmable = root.getFieldByLabel('Disarmable').getValue() || false;
     }
+    this.slotArmor = this.slotBelt = this.slotClaw1 = this.slotClaw2 = this.slotClaw3 = this.slotHide = '';
+    this.slotLeftArmband = this.slotRightArmband = this.slotLeftHand = this.slotRightHand = '';
+    this.slotLeftHand2 = this.slotRightHand2 = this.slotImplant = this.slotHead = this.slotArms = '';
     if(root.hasField('Equip_ItemList')){
       const equipItemList = root.getFieldByLabel('Equip_ItemList').getChildStructs();
       for(let i = 0; i < equipItemList.length; i++){
         const struct = equipItemList[i];
         const slot = struct.type;
-        const item = struct.getFieldByLabel('EquippedRes').getValue() || '';
+        const item = struct.getFieldByLabel('EquippedRes')?.getValue() || '';
         switch(slot){
           case KotOR.ModuleCreatureArmorSlot.ARMOR:
             this.slotArmor = item;
@@ -616,7 +622,7 @@ export class ForgeCreature extends ForgeGameObject {
     }
     if(root.hasField('ItemList')){
       this.itemList = root.getFieldByLabel('ItemList').getChildStructs().map( (struct) => {
-        return struct.getFieldByLabel('InventoryRes').getValue() || '';
+        return struct.getFieldByLabel('InventoryRes')?.getValue() || '';
       }) || [];
     }
     if(root.hasField('LastName')){
@@ -716,7 +722,7 @@ export class ForgeCreature extends ForgeGameObject {
         const KnownListEntry: SpecialAbilityEntry = {
           spell: struct.getFieldByLabel('Spell').getValue() || 0,
           spellCasterLevel: struct.getFieldByLabel('SpellCasterLevel').getValue() || 0,
-          spellFlags: struct.getFieldByLabel('SpellFlags').getValue() || 0,
+          spellFlags: struct.getFieldByLabel('SpellFlags')?.getValue() || 0,
         };
         return KnownListEntry;
       }) || [];
@@ -777,8 +783,8 @@ export class ForgeCreature extends ForgeGameObject {
     if(classList){
       this.classList.forEach(classEntry => {
         const classStruct = new KotOR.GFFStruct(2);
-        classStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Class', classEntry.class) );
-        classStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'ClassLevel', classEntry.level) );
+        classStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.INT, 'Class', classEntry.class) );
+        classStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.SHORT, 'ClassLevel', classEntry.level) );
         const knownList0 = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'KnownList0');
         classEntry.knownList0.forEach(knownSpellEntry => {
           const knownSpellStruct = new KotOR.GFFStruct(4);
@@ -877,7 +883,7 @@ export class ForgeCreature extends ForgeGameObject {
       equipItem.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'EquippedRes', this.slotArms) );
       equipItemList.addChildStruct(equipItem);
     }
-    root.addField( new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Equip_ItemList', equipItemList) );
+    root.addField(equipItemList);
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'FactionID', this.factionID) );
     const featList = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'FeatList');
     if(featList){
@@ -902,7 +908,7 @@ export class ForgeCreature extends ForgeGameObject {
         const itemStruct = new KotOR.GFFStruct(index);
         itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'InventoryRes', item) );
         itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Repos_PosX', 0) );
-        itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Repos_PosY', index) );
+        itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Repos_Posy', index) );
         itemList.addChildStruct(itemStruct);
       });
     }
@@ -939,7 +945,7 @@ export class ForgeCreature extends ForgeGameObject {
     if(skillList){
       this.skillList.forEach((skill) => {
         const skillStruct = new KotOR.GFFStruct(0);
-        skillStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Rank', skill) );
+        skillStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'Rank', skill) );
         skillList.addChildStruct(skillStruct);
       });
     }

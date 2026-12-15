@@ -124,13 +124,23 @@ export const CREATURE_SCHEMA: TemplateSchema = {
     },
     {
       id: "classes",
-      label: "Classes & Skills",
-      fields: [
-        { field: "ClassList", label: "Classes", type: DT.LIST },
-        { field: "FeatList", label: "Feats", type: DT.LIST },
-        { field: "SkillList", label: "Skills", type: DT.LIST },
-        { field: "SpecAbilityList", label: "Special Abilities", type: DT.LIST },
-      ],
+      label: "Classes",
+      fields: [{ field: "ClassList", label: "Classes", type: DT.LIST }],
+    },
+    {
+      id: "feats",
+      label: "Feats",
+      fields: [{ field: "FeatList", label: "Feats", type: DT.LIST }],
+    },
+    {
+      id: "skills",
+      label: "Skills",
+      fields: [{ field: "SkillList", label: "Skills", type: DT.LIST }],
+    },
+    {
+      id: "special-abilities",
+      label: "Special Abilities",
+      fields: [{ field: "SpecAbilityList", label: "Special Abilities", type: DT.LIST }],
     },
     {
       id: "scripts",
@@ -154,11 +164,13 @@ export const CREATURE_SCHEMA: TemplateSchema = {
     },
     {
       id: "inventory",
-      label: "Inventory & Equipment",
-      fields: [
-        { field: "ItemList", label: "Inventory Items", type: DT.LIST },
-        { field: "Equip_ItemList", label: "Equipped Items", type: DT.LIST, children: [] },
-      ],
+      label: "Inventory",
+      fields: [{ field: "ItemList", label: "Inventory Items", type: DT.LIST }],
+    },
+    {
+      id: "equipment",
+      label: "Equipment",
+      fields: [{ field: "Equip_ItemList", label: "Equipped Items", type: DT.LIST }],
     },
     {
       id: "saving-throws",

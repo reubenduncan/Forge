@@ -1,3 +1,8 @@
+import { CreatureItemsEditor, isCreatureItemList } from "./CreatureItemsEditor";
+import { ForgeFileSystem } from "@/apps/forge/ForgeFileSystem";
+import { fileExists, writeFile, type ExportTarget } from "@/apps/forge/helpers/AssetExtraction";
+import { Button } from "@/apps/forge/ui/button";
+import { CreatureListEditor, isCreatureList } from "./CreatureListEditor";
 import { sceneObject, updateSceneTemplate } from "@/apps/forge/scene/sceneEditing";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import React, { useState, useEffect, useMemo } from "react";
@@ -199,6 +204,36 @@ async function resolveModelResref(
   }
 }
 
+function SaveCharacterTemplate({ path, root }: { path: string; root: KotOR.GFFStruct }) {
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const filename = path.split(/[\\/]/).pop();
+  if (!filename || !/^[a-z0-9_]{1,16}\.utc$/i.test(filename)) return null;
+  return <div className="grid gap-1 px-3 py-2 text-xs">
+    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async () => {
+      setBusy(true);
+      setStatus("");
+      try {
+        const folder = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Save Character Template" });
+        if (!folder?.path && !folder?.handle) return;
+        const target: ExportTarget = folder.handle
+          ? { type: "browser", handle: folder.handle as FileSystemDirectoryHandle }
+          : { type: "electron", path: folder.path };
+        const blueprint = await loadTemplateGFF(path);
+        if (blueprint?.RootNode !== root) throw new Error("The character template changed before it could save.");
+        if (await fileExists(filename, target) && !window.confirm(`Replace ${filename}?`)) return;
+        await writeFile(filename, blueprint.getExportBuffer(), target);
+        setStatus(`Saved ${filename}`);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error));
+      } finally {
+        setBusy(false);
+      }
+    }}>Save Character Template…</Button>
+    {status && <p role="status">{status}</p>}
+  </div>;
+}
+
 interface Props {
   selection: ForgeSelection;
   schema: TemplateSchema;
@@ -206,7 +241,7 @@ interface Props {
 
 export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
   const playMode = useForgeStore(state => state.playMode);
-  const data = selection.data as { type?: string; index?: number };
+  const data = selection.data as { type?: string; index?: number; path?: string; isArchiveEntry?: boolean };
   const object = data?.type && typeof data.index === "number" ? sceneObject(data.type, data.index) : undefined;
   const sharedTemplate = object?.blueprint.RootNode.getFields().length ? object.blueprint.RootNode : null;
   const [struct, setStruct] = useState<any>(null);
@@ -358,17 +393,25 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
         Template edits apply to all instances of this resource in the module.
       </div>}
       <fieldset disabled={playMode || (!!object && !sharedTemplate)}>
+      {schema.kind === "creature" && typeof data?.index !== "number" && !data?.isArchiveEntry &&
+        <SaveCharacterTemplate key={selection.id} path={data?.path ?? selection.id} root={struct} />}
       {schema.categories.map((cat) => {
-        const hasFields = cat.fields.some((f) => struct.hasField?.(f.field));
+        const hasFields = cat.fields.some(f => struct.hasField?.(f.field) ||
+          (schema.kind === "creature" && (isCreatureList(f.field) || isCreatureItemList(f.field))));
         if (!hasFields) return null;
         return (
           <Section key={cat.id} title={cat.label} defaultOpen={cat.id === "identity"}>
-            {cat.fields.map((def) =>
-              struct.hasField(def.field) && (!sharedTemplate || !["TemplateResRef", "ResRef"].includes(def.field)) ? (
-                <FieldRow key={def.field} def={def} struct={struct} dynOptions={dynOptionsMap[def.field]}
-                  onChange={sharedTemplate ? () => updateSceneTemplate(object) : undefined} />
-              ) : null
-            )}
+            {cat.fields.map(def => {
+              const onChange = sharedTemplate ? () => updateSceneTemplate(object) : undefined;
+              if (schema.kind === "creature" && isCreatureList(def.field)) {
+                return <CreatureListEditor key={`${struct.uuid}:${def.field}`} root={struct} name={def.field} onEdited={onChange} />;
+              }
+              if (schema.kind === "creature" && isCreatureItemList(def.field)) {
+                return <CreatureItemsEditor key={`${struct.uuid}:${def.field}`} root={struct} name={def.field} onEdited={onChange} />;
+              }
+              if (!struct.hasField(def.field) || (sharedTemplate && ["TemplateResRef", "ResRef"].includes(def.field))) return null;
+              return <FieldRow key={def.field} def={def} struct={struct} dynOptions={dynOptionsMap[def.field]} onChange={onChange} />;
+            })}
           </Section>
         );
       })}

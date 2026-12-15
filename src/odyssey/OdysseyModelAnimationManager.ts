@@ -352,7 +352,7 @@ export class OdysseyModelAnimationManager {
     
   }
 
-  updateAnimationNode(anim: OdysseyModelAnimation, node: OdysseyModelAnimationNode, state: OdysseyModelAnimationManagerState, canTween: boolean = false){
+  updateAnimationNode(anim: OdysseyModelAnimation, node: OdysseyModelAnimationNode, state: OdysseyModelAnimationManagerState, canTween: boolean = false, seeking: boolean = false){
     if(typeof state == 'undefined'){
       console.warn('updateAnimationNode: state is undefined');
       state = this.createAnimationState();
@@ -427,6 +427,10 @@ export class OdysseyModelAnimationManager {
       if(fl < 0) fl = 0;
 
       if(!canTween){
+        // Scale interpolation normally starts from the current pose. Seed it for random access.
+        if(seeking && controller.type === OdysseyModelControllerType.Scale){
+          controller.setFrame(this, anim, last);
+        }
         controller.animate(this, anim, last, next, fl);
         continue;
       }

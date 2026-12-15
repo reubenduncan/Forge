@@ -9,6 +9,8 @@ import { GFFFieldsView } from "@/apps/forge/components/Inspector/GFFFieldsView";
 import { TemplateEditor } from "@/apps/forge/components/Inspector/template/TemplateEditor";
 import { TEMPLATE_SCHEMAS } from "@/apps/forge/components/Inspector/template/schemas";
 import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
+import { getInspectedDialogue, loadDialogue, selectedDialogue, subscribeToDialogueInspection } from "@/apps/forge/components/Dialogue/dialogueSource";
+import { mapExtToSelectionKind } from "@/apps/forge/fs/resourceKinds";
 import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
 import { SceneTransform } from "./SceneTransform";
 import { ScenePlacement } from "./ScenePlacement";
@@ -81,14 +83,13 @@ export const Inspector: React.FC = () => {
 
   const session = ModuleSession.current;
 
-  if ((selection.data as { ext?: string })?.ext === "dlg") {
-    return <Header icon={<FileText className="h-4 w-4" />} title={selection.label ?? selection.id} subtitle="Dialogue" />;
-  }
+  const entry = selection.data as (Partial<ArchiveEntry> & { isArchiveEntry?: boolean }) | undefined;
+  const ext = entry?.ext?.toLowerCase() ?? "";
+  const kind = ext ? mapExtToSelectionKind(ext) : selection.kind;
+  const schema = TEMPLATE_SCHEMAS[kind];
 
-  // --- Archive resource (inside a .bif / .mod / .rim / .erf) ---
-  // Check before template routing so archive entries always load via ArchiveResourceView
-  if ((selection.data as any)?.isArchiveEntry === true) {
-    return <ArchiveResourceView key={selection.id} selection={selection} />;
+  if (kind === "gff" || (entry?.isArchiveEntry && !schema)) {
+    return <ResourceView key={selection.id} selection={selection} isGff={kind === "gff"} />;
   }
 
   const instance = selection.data as { type?: string; index?: number };
@@ -97,38 +98,28 @@ export const Inspector: React.FC = () => {
     : undefined;
   const canEditModule = !!session?.payload?.git && !playMode;
 
-  // --- Template-kind routing (creature, door, placeable, item, etc.) ---
-  const TEMPLATE_KINDS = new Set(["creature", "door", "placeable", "item", "trigger", "waypoint", "sound", "store", "encounter"]);
-  if (TEMPLATE_KINDS.has(selection.kind)) {
-    const schema = TEMPLATE_SCHEMAS[selection.kind];
+  if (schema) {
     const icon =
-      selection.kind === "creature" ? <Users className="h-4 w-4" /> :
-      selection.kind === "door" ? <DoorOpen className="h-4 w-4" /> :
-      selection.kind === "placeable" ? <Package className="h-4 w-4" /> :
-      selection.kind === "item" ? <Swords className="h-4 w-4" /> :
-      selection.kind === "trigger" ? <AlertTriangle className="h-4 w-4" /> :
-      selection.kind === "waypoint" ? <MapPin className="h-4 w-4" /> :
-      selection.kind === "sound" ? <Volume2 className="h-4 w-4" /> :
-      selection.kind === "store" ? <Store className="h-4 w-4" /> :
+      kind === "creature" ? <Users className="h-4 w-4" /> :
+      kind === "door" ? <DoorOpen className="h-4 w-4" /> :
+      kind === "placeable" ? <Package className="h-4 w-4" /> :
+      kind === "item" ? <Swords className="h-4 w-4" /> :
+      kind === "trigger" ? <AlertTriangle className="h-4 w-4" /> :
+      kind === "waypoint" ? <MapPin className="h-4 w-4" /> :
+      kind === "sound" ? <Volume2 className="h-4 w-4" /> :
+      kind === "store" ? <Store className="h-4 w-4" /> :
       <Box className="h-4 w-4" />;
 
     return (
       <div className="flex h-full flex-col forge-scroll">
-        <Header icon={icon} title={selection.label || selection.id} subtitle={schema?.label ?? selection.kind} />
+        <Header icon={icon} title={selection.label || selection.id} subtitle={schema.label} />
         <div className="flex-1 overflow-auto">
           {object && !playMode && <Section title="Transform">
             <SceneResourceReference key={`resref-${object.uuid}`} object={object} />
             <SceneTransform key={object.uuid} object={object} />
             <RemoveObject object={object} />
           </Section>}
-          {schema ? (
-            <TemplateEditor selection={selection} schema={schema} />
-          ) : (
-            <Section title="Template">
-              <Prop label="Kind" value={selection.kind} />
-              <Prop label="Label" value={selection.label} />
-            </Section>
-          )}
+          <TemplateEditor key={selection.id} selection={selection} schema={schema} />
         </div>
       </div>
     );
@@ -217,8 +208,6 @@ export const Inspector: React.FC = () => {
   }
 
   // --- File resource selection (from the file tree) ---
-  const entry = selection.data as any;
-  const ext = entry?.ext as string | undefined;
   const icon =
     selection.kind === "texture" ? (
       <Image className="h-4 w-4" />
@@ -252,72 +241,72 @@ function RemoveObject({ object }: { object: NonNullable<ReturnType<typeof sceneO
     onClick={() => removeSceneObject(object)}>Remove from Scene</button>;
 }
 
-const GFF_EXTS = new Set(["ifo", "are", "git", "gff", "dlg", "jrl", "fac", "gui", "bic", "2da", "utc", "utd", "ute", "uti", "utm", "utp", "uts", "utt", "utw"]);
-
-const ArchiveResourceView: React.FC<{ selection: ForgeSelection }> = ({ selection }) => {
-  const archiveEntry = selection.data as ArchiveEntry & { isArchiveEntry: true };
-  const [loading, setLoading] = useState(false);
-  const [gff, setGff] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const isGff = GFF_EXTS.has(archiveEntry.ext);
+const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({ selection, isGff }) => {
+  const entry = selection.data as (ArchiveEntry & { isArchiveEntry?: boolean }) | undefined;
+  const archived = !!entry?.isArchiveEntry;
+  const path = entry?.path ?? selection.id;
+  const [loading, setLoading] = useState(isGff);
+  const [gff, setGff] = useState<KotOR.GFFObject>();
+  const [error, setError] = useState("");
+  const [, refresh] = useReducer(n => n + 1, 0);
 
   useEffect(() => {
     if (!isGff) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setGff(null);
-
-    (async () => {
+    const dialogue = selectedDialogue(selection);
+    const sync = () => {
+      const current = dialogue && getInspectedDialogue(dialogue);
+      if (!current || cancelled) return;
+      setGff(current);
+      setLoading(false);
+      setError("");
+      refresh();
+    };
+    const unsubscribe = dialogue ? subscribeToDialogueInspection(sync) : undefined;
+    const load = async () => {
       try {
-        const provider = getArchiveProvider();
-        const buffer = await provider.readResource(archiveEntry);
-        if (cancelled) return;
-        if (!buffer || buffer.byteLength === 0) {
-          setError("Empty resource");
-          return;
+        let original: KotOR.GFFObject;
+        if (dialogue) {
+          original = getInspectedDialogue(dialogue) ?? await loadDialogue(dialogue);
+        } else {
+          const buffer = archived
+            ? await getArchiveProvider().readResource(entry)
+            : await KotOR.GameFileSystem.readFile(path);
+          if (!buffer?.length) throw new Error("Empty resource");
+          original = new KotOR.GFFObject(buffer);
         }
-        const gffObj = new KotOR.GFFObject(buffer);
-        setGff(gffObj);
-      } catch (e) {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setGff((dialogue && getInspectedDialogue(dialogue)) ?? original);
+      } catch (error) {
+        if (!cancelled && !(dialogue && getInspectedDialogue(dialogue))) setError(String(error));
       } finally {
         if (!cancelled) setLoading(false);
       }
-    })();
-
-    return () => { cancelled = true; };
-  }, [selection.id]);
-
-  const archiveLabel = archiveEntry.archiveType.toUpperCase();
+    };
+    void load();
+    return () => { cancelled = true; unsubscribe?.(); };
+  }, [selection, isGff, archived, entry, path]);
 
   return (
     <div className="h-full overflow-auto forge-scroll">
-      <Header icon={isGff ? <FileText className="h-4 w-4" /> : <Box className="h-4 w-4" />} title={archiveEntry.name} subtitle={archiveEntry.ext} />
-      <Section title={`${archiveLabel} Resource`}>
-        <Prop label="Name" value={archiveEntry.name} />
-        <Prop label="Archive" value={archiveEntry.archivePath} />
-        <Prop label="ResRef" value={archiveEntry.resRef} />
-        <Prop label="Type" value={`${archiveEntry.ext} (${archiveEntry.resType})`} />
-        <Prop label="Size" value={`${archiveEntry.size} bytes`} />
+      <Header icon={isGff ? <FileText className="h-4 w-4" /> : <Box className="h-4 w-4" />}
+        title={entry?.name ?? selection.label ?? selection.id} subtitle={entry?.ext ?? selection.kind} />
+      <Section title={archived ? `${entry.archiveType.toUpperCase()} Resource` : "Resource"}>
+        <Prop label="Name" value={entry?.name ?? selection.label} />
+        {archived ? <>
+          <Prop label="Archive" value={entry.archivePath} />
+          <Prop label="ResRef" value={entry.resRef} />
+          <Prop label="Type" value={`${entry.ext} (${entry.resType})`} />
+          <Prop label="Size" value={`${entry.size} bytes`} />
+        </> : <Prop label="Path" value={path} />}
       </Section>
       {loading && (
         <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
           <Loader2 className="h-3 w-3 animate-spin" /> Loading…
         </div>
       )}
-      {error && (
-        <Section title="Error">
-          <div className="px-3 py-1 text-xs text-destructive">{error}</div>
-        </Section>
-      )}
-      {gff && (
-        <Section title="GFF Fields">
-          <GFFFieldsView struct={gff.RootNode} />
-        </Section>
-      )}
-      {!isGff && !loading && !error && (
+      {error && <p role="alert" className="px-3 py-1 text-xs text-destructive">{error}</p>}
+      {gff && <Section title="GFF Fields"><GFFFieldsView struct={gff.RootNode} /></Section>}
+      {!isGff && (
         <Section title="Preview">
           <div className="px-3 py-2 text-[11px] text-muted-foreground">
             A preview for this resource type is not yet available.

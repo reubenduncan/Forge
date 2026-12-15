@@ -14,7 +14,7 @@ import {
   addLink, addNode, branches, canMoveBranch, deleteNode, moveBranch, nodes, nodeText, opposite, setField, shiftLink,
   type DialogueLink, type NodeRef,
 } from "./dialogueGraph";
-import { loadDialogue, moduleDialogues, saveDialogueFile, type DialogueSource } from "./dialogueSource";
+import { loadDialogue, moduleDialogues, publishDialogueInspection, saveDialogueFile, type DialogueSource } from "./dialogueSource";
 
 const DT = KotOR.GFFDataType;
 const control = "min-w-0 rounded border border-border bg-background px-2 py-1 text-xs focus:border-primary";
@@ -225,6 +225,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
     if (cached && cached.source.session === source.session) {
       cached.source = source;
       setDocument({ ...cached });
+      publishDialogueInspection(source, cached.gff);
       setLoading(false);
       return;
     }
@@ -234,6 +235,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
       const doc = { source, gff, edited: 0, saved: 0 };
       documents.current.set(source.id, doc);
       setDocument({ ...doc });
+      publishDialogueInspection(source, gff);
     }).catch(error => { if (active) setError(String(error instanceof Error ? error.message : error)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -263,6 +265,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
       doc.source.session.editedResources.set(resourceKey(resref, type), { resref, type, gff: doc.gff });
       doc.source.session.revision++;
     }
+    publishDialogueInspection(doc.source, doc.gff);
   };
   const finishDrag = () => {
     dragging.current = undefined;

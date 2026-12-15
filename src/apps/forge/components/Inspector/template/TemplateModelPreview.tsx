@@ -1,221 +1,307 @@
-import React, { useRef, useEffect, useState, useMemo } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Pause, Play, Repeat } from "lucide-react";
 import * as THREE from "three";
-import type { TemplateSchema } from "@/apps/forge/components/Inspector/template/Schema";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import * as KotOR from "@/KotOR";
 
-interface Props {
-  struct: any;
-  modelResref: string | null;
-  schema: TemplateSchema;
+const PREVIEW_FPS = 30;
+type Animation = KotOR.OdysseyModel3D["odysseyAnimations"][number];
+
+function frameCount(animation: Animation) {
+  return Math.ceil(animation.length * PREVIEW_FPS);
 }
 
-let rendererSingleton: THREE.WebGLRenderer | null = null;
-let sceneSingleton: THREE.Scene | null = null;
-let cameraSingleton: THREE.PerspectiveCamera | null = null;
-let animRefCount = 0;
-let animId = 0;
-let modelGroup: THREE.Group | null = null;
+function createPreview(container: HTMLDivElement) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.domElement.className = "block cursor-grab active:cursor-grabbing";
+  container.appendChild(renderer.domElement);
 
-function startAnim() {
-  if (animRefCount > 0) return;
-  animRefCount++;
-  let angle = 0;
-  const animate = () => {
-    animId = requestAnimationFrame(animate);
-    angle += 0.003;
-    if (modelGroup) {
-      modelGroup.rotation.y = angle;
-    } else if (cameraSingleton) {
-      cameraSingleton.position.x = Math.sin(angle) * 2.8;
-      cameraSingleton.position.z = Math.cos(angle) * 2.8;
-      cameraSingleton.lookAt(0, 0.3, 0);
-    }
-    if (rendererSingleton && sceneSingleton && cameraSingleton) {
-      rendererSingleton.render(sceneSingleton, cameraSingleton);
-    }
-  };
-  animate();
-}
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x2a2a3a);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+  camera.up.set(0, 0, 1);
+  camera.position.set(3, 3, 2);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enablePan = false;
+  controls.update();
 
-function stopAnim() {
-  animRefCount--;
-  if (animRefCount <= 0) {
-    cancelAnimationFrame(animId);
-    animRefCount = 0;
-  }
-}
-
-function ensureScene(container: HTMLDivElement) {
-  if (rendererSingleton) return;
-
-  const width = Math.max(container.clientWidth || 300, 50);
-  const height = 220;
-
-  rendererSingleton = new THREE.WebGLRenderer({ antialias: true });
-  rendererSingleton.setSize(width, height);
-  rendererSingleton.setPixelRatio(Math.min(devicePixelRatio, 2));
-  container.appendChild(rendererSingleton.domElement);
-
-  sceneSingleton = new THREE.Scene();
-  sceneSingleton.background = new THREE.Color(0x2a2a3a);
-
-  cameraSingleton = new THREE.PerspectiveCamera(30, width / height, 0.1, 50);
-  cameraSingleton.position.set(2, 1.8, 3);
-  cameraSingleton.lookAt(0, 0, 0);
-
-  const ambient = new THREE.AmbientLight(0xffffff, 0.3);
-  sceneSingleton.add(ambient);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.3));
   const key = new THREE.DirectionalLight(0xffffff, 1.2);
-  key.position.set(4, 6, 5);
-  sceneSingleton.add(key);
-
+  key.position.set(4, -5, 6);
+  scene.add(key);
   const grid = new THREE.GridHelper(4, 16, 0x888888, 0x555555);
-    grid.position.y = -0.5;
-    sceneSingleton.add(grid);
+  grid.rotation.x = Math.PI / 2;
+  scene.add(grid);
+
+  const resize = () => {
+    const width = Math.max(container.clientWidth, 1);
+    const height = Math.max(container.clientHeight, 1);
+    renderer.setSize(width, height);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  };
+  resize();
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+
+  renderer.setAnimationLoop(() => renderer.render(scene, camera));
+  return {
+    scene,
+    frame(bounds: THREE.Sphere) {
+      const halfVertical = THREE.MathUtils.degToRad(camera.fov / 2);
+      const halfHorizontal = Math.atan(Math.tan(halfVertical) * camera.aspect);
+      const distance = bounds.radius * 1.15 / Math.sin(Math.min(halfVertical, halfHorizontal));
+      controls.target.copy(bounds.center);
+      camera.position.copy(bounds.center).addScaledVector(new THREE.Vector3(1, 1, 0.65).normalize(), distance);
+      controls.minDistance = bounds.radius * 0.1;
+      controls.maxDistance = distance * 5;
+      camera.near = bounds.radius * 0.005;
+      camera.far = controls.maxDistance + bounds.radius * 10;
+      camera.updateProjectionMatrix();
+      grid.scale.setScalar(bounds.radius);
+      controls.update();
+    },
+    dispose() {
+      observer.disconnect();
+      renderer.setAnimationLoop(null);
+      controls.dispose();
+      grid.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
+  };
 }
 
-function clearModelGroup() {
-  if (!modelGroup || !sceneSingleton) return;
-  sceneSingleton.remove(modelGroup);
-  modelGroup.traverse((child: any) => {
-    if (child.geometry) child.geometry.dispose();
-    if (child.material) child.material.dispose();
-  });
-  modelGroup = null;
-}
-
-export const TemplateModelPreview: React.FC<Props> = ({ struct, modelResref, schema }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<string>("");
-
-  // Attach singleton renderer to this container
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    if (!rendererSingleton) {
-      ensureScene(container);
-    } else {
-      // Re-parent the renderer canvas to this container
-      container.appendChild(rendererSingleton.domElement);
+function prepareModel(model: KotOR.OdysseyModel3D) {
+  const invalidMeshes: THREE.Mesh[] = [];
+  model.traverse(child => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const { index, attributes } = child.geometry;
+    if (index && attributes.position && index.array.some((vertex: number) => vertex >= attributes.position.count)) {
+      invalidMeshes.push(child);
     }
+  });
+  for (const mesh of invalidMeshes) {
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+    for (const material of [mesh.material].flat()) material.dispose();
+  }
 
-    startAnim();
-
-    return () => {
-      // Remove canvas from DOM but DON'T dispose — the singleton keeps it alive
-      stopAnim();
-      if (rendererSingleton && container.contains(rendererSingleton.domElement)) {
-        container.removeChild(rendererSingleton.domElement);
+  const restPose = Array.from(model.nodes.values(), node => ({
+    node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone(),
+  }));
+  const manager = model.animationManager;
+  const state = manager.createAnimationState();
+  return {
+    animations: model.odysseyAnimations.filter(animation => Number.isFinite(animation.length) && animation.length >= 0),
+    resetPose() {
+      for (const { node, position, quaternion, scale } of restPose) {
+        node.position.copy(position);
+        node.quaternion.copy(quaternion);
+        node.scale.copy(scale);
+        node.updateMatrix();
       }
+    },
+    sample(animation: Animation, frame: number) {
+      state.elapsed = Math.min(animation.length, frame / PREVIEW_FPS);
+      for (const node of animation.nodes) manager.updateAnimationNode(animation, node, state, false, true);
+    },
+  };
+}
+
+export const TemplateModelPreview: React.FC<{ modelResref: string | null }> = ({ modelResref }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<ReturnType<typeof createPreview> | null>(null);
+  const [model, setModel] = useState<ReturnType<typeof prepareModel> | null>(null);
+  const [status, setStatus] = useState("");
+  const [animationIndex, setAnimationIndex] = useState(-1);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [loop, setLoop] = useState(false);
+  const loopRef = useRef(false);
+  const animation = model?.animations[animationIndex];
+  const lastFrame = animation ? frameCount(animation) : 0;
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const preview = createPreview(containerRef.current);
+    previewRef.current = preview;
+    return () => {
+      preview.dispose();
+      previewRef.current = null;
     };
   }, []);
 
-  // Load/unload model when modelResref changes
   useEffect(() => {
-    if (!sceneSingleton || !cameraSingleton) return;
-
-    clearModelGroup();
-
-    // Reset camera to default orbit (will animate if no group)
-    let angle = 0;
-    if (!modelGroup) {
-      cameraSingleton.position.x = Math.sin(angle) * 2.8;
-      cameraSingleton.position.z = Math.cos(angle) * 2.8;
-      cameraSingleton.lookAt(0, 0.3, 0);
-    }
-
-    if (!modelResref) {
-      setStatus("");
-      return;
-    }
+    const preview = previewRef.current;
+    setModel(null);
+    setAnimationIndex(-1);
+    setPlaying(false);
+    setFrame(0);
+    setStatus(modelResref ? `Loading ${modelResref}…` : "");
+    if (!preview || !modelResref) return;
 
     let cancelled = false;
+    let loaded: KotOR.OdysseyModel3D | undefined;
     const load = async () => {
       try {
-        setStatus(`Loading ${modelResref}…`);
-        const rawModel = await KotOR.MDLLoader.loader.load(modelResref);
-        if (!rawModel || cancelled) { if (!cancelled) setStatus("Model not found"); return; }
-
-        const model3D = await KotOR.OdysseyModel3D.FromMDL(rawModel, {
-          editorMode: true,
-        });
+        const raw = await KotOR.MDLLoader.loader.load(modelResref);
         if (cancelled) return;
-
-        // Remove invalid meshes (indices out of bounds for vertex buffer)
-        const toRemove: THREE.Object3D[] = [];
-        model3D.traverse((child: any) => {
-          if (!child.isMesh || !child.geometry) return;
-          const pos = child.geometry.attributes.position;
-          const idx = child.geometry.index;
-          if (!pos || !idx) return;
-          const vertexCount = pos.count;
-          const maxIndex = (idx as any).array.reduce((a: number, b: number) => Math.max(a, b), 0);
-          if (maxIndex >= vertexCount) {
-            toRemove.push(child);
-            child.geometry.dispose();
-            if (child.material) child.material.dispose();
-          }
-        });
-        for (const m of toRemove) m.removeFromParent();
-
-        const box = new THREE.Box3().setFromObject(model3D);
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z);
-        const allFinite = isFinite(maxDim) && maxDim > 0;
-
-        if (allFinite) {
-          const s = 1.8 / maxDim;
-          model3D.scale.set(s, s, s);
-          const center = box.getCenter(new THREE.Vector3());
-          if (isFinite(center.x) && isFinite(center.y) && isFinite(center.z)) {
-            model3D.position.set(-center.x * s, -center.y * s, -center.z * s);
-          }
-          // Game models use Z-up; rotate so Y (current up) becomes forward (Z)
-          const tiltGroup = new THREE.Group();
-          tiltGroup.rotation.x = -Math.PI / 2;
-          tiltGroup.add(model3D);
-          modelGroup = new THREE.Group();
-          modelGroup.add(tiltGroup);
-          sceneSingleton!.add(modelGroup);
-          const dist = maxDim * s * 1.5;
-          cameraSingleton!.position.set(dist, dist * 0.6, dist);
-          cameraSingleton!.lookAt(0, 0, 0);
-        } else {
-          setStatus("Model has no renderable geometry");
+        if (!raw) {
+          setStatus("Model not found");
+          return;
         }
 
-        if (!cancelled) setStatus(allFinite ? "" : "Model has no renderable geometry");
-      } catch (e: any) {
-        console.warn("TemplateModelPreview: failed to load", modelResref, e);
-        if (!cancelled) setStatus(`Failed to load: ${modelResref}`);
+        const object = await KotOR.OdysseyModel3D.FromMDL(raw, { editorMode: true, attachMdlAabbMesh: false });
+        if (cancelled) {
+          object.dispose();
+          return;
+        }
+        loaded = object;
+        const prepared = prepareModel(object);
+        const bounds = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());
+        if (!(bounds.radius > 0 && Number.isFinite(bounds.radius))) {
+          setStatus("Model has no renderable geometry");
+          return;
+        }
+
+        preview.scene.add(object);
+        preview.frame(bounds);
+        setModel(prepared);
+        setStatus("");
+      } catch (error) {
+        if (!cancelled) {
+          console.warn("TemplateModelPreview: failed to load", modelResref, error);
+          setStatus(`Failed to load: ${modelResref}`);
+        }
       }
     };
+    void load();
 
-    load();
-
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      loaded?.removeFromParent();
+      loaded?.dispose();
+    };
   }, [modelResref]);
+
+  const playbackStartFrame = useRef(0);
+  useEffect(() => {
+    if (!playing || !model || !animation) return;
+    const startTime = performance.now();
+    const startFrame = playbackStartFrame.current;
+    let displayedFrame = startFrame;
+    let previousFrame = startFrame;
+    let request = 0;
+    const tick = (now: number) => {
+      const elapsedFrames = Math.floor((now - startTime) / 1000 * PREVIEW_FPS);
+      const absoluteFrame = startFrame + Math.max(0, elapsedFrames);
+      const advancedFrame = displayedFrame + absoluteFrame - previousFrame;
+      const nextFrame = loopRef.current
+        ? advancedFrame % (lastFrame + 1)
+        : Math.min(lastFrame, advancedFrame);
+      previousFrame = absoluteFrame;
+      if (nextFrame !== displayedFrame) {
+        displayedFrame = nextFrame;
+        model.sample(animation, nextFrame);
+        setFrame(nextFrame);
+      }
+      if (loopRef.current || nextFrame < lastFrame) request = requestAnimationFrame(tick);
+      else setPlaying(false);
+    };
+    request = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(request);
+  }, [playing, model, animation, lastFrame]);
 
   return (
     <div className="border-t border-border">
-      <div className="flex h-6 items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="flex h-6 items-center px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         Model Preview
       </div>
-      <div
-        ref={containerRef}
-        className="relative"
-        style={{ height: 220, overflow: "hidden", border: "1px solid #444" }}
-      >
+      <div className="relative h-[220px] overflow-hidden border border-border" title="Drag to orbit. Scroll to zoom.">
+        <div ref={containerRef} className="absolute inset-0" />
         {status && (
-          <div
-            className="absolute inset-0 z-10 flex items-center justify-center text-[11px] text-muted-foreground pointer-events-none"
-            style={{ background: "rgba(26,26,42,0.8)" }}
-          >
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80 text-[11px] text-muted-foreground">
             {status}
           </div>
         )}
       </div>
+      {!!model?.animations.length && (
+        <div className="space-y-2 p-2 text-xs">
+          <select
+            aria-label="Model animation"
+            className="w-full rounded border border-border bg-background px-2 py-1"
+            value={animationIndex}
+            onChange={event => {
+              const index = Number(event.currentTarget.value);
+              const nextAnimation = model.animations[index];
+              setPlaying(false);
+              setAnimationIndex(index);
+              setFrame(0);
+              model.resetPose();
+              if (nextAnimation) model.sample(nextAnimation, 0);
+            }}
+          >
+            <option value={-1}>Rest pose</option>
+            {model.animations.map((clip, index) => <option key={index} value={index}>{clip.name}</option>)}
+          </select>
+          {animation && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="rounded border border-border p-1.5 disabled:opacity-50"
+                aria-label={playing ? "Pause animation" : "Play animation"}
+                title={playing ? "Pause animation" : "Play animation"}
+                disabled={!lastFrame}
+                onClick={() => {
+                  if (playing) {
+                    setPlaying(false);
+                    return;
+                  }
+                  const start = frame === lastFrame ? 0 : frame;
+                  playbackStartFrame.current = start;
+                  model.sample(animation, start);
+                  setFrame(start);
+                  setPlaying(true);
+                }}
+              >
+                {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                aria-label="Loop animation"
+                aria-pressed={loop}
+                title="Loop animation"
+                className={`rounded border p-1.5 disabled:opacity-50 ${loop ? "border-primary text-primary" : "border-border"}`}
+                disabled={!lastFrame}
+                onClick={() => {
+                  loopRef.current = !loopRef.current;
+                  setLoop(loopRef.current);
+                }}
+              >
+                <Repeat size={14} aria-hidden="true" />
+              </button>
+              <input
+                aria-label="Animation frame"
+                type="range"
+                className="min-w-0 flex-1"
+                min={0}
+                max={lastFrame}
+                value={frame}
+                disabled={!lastFrame}
+                onChange={event => {
+                  const nextFrame = event.currentTarget.valueAsNumber;
+                  setPlaying(false);
+                  model.sample(animation, nextFrame);
+                  setFrame(nextFrame);
+                }}
+              />
+              <span className="whitespace-nowrap tabular-nums">{frame} / {lastFrame}</span>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

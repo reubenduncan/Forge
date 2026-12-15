@@ -16,6 +16,24 @@ export interface DialogueSource {
   read: () => Promise<Uint8Array>;
 }
 
+let inspectedDialogue: { source: DialogueSource; gff: KotOR.GFFObject } | undefined;
+const inspectionListeners = new Set<() => void>();
+
+export function getInspectedDialogue(source: DialogueSource) {
+  return inspectedDialogue?.source.id === source.id && inspectedDialogue.source.session === source.session
+    ? inspectedDialogue.gff : undefined;
+}
+
+export function publishDialogueInspection(source: DialogueSource, gff: KotOR.GFFObject) {
+  inspectedDialogue = { source, gff };
+  for (const listener of inspectionListeners) listener();
+}
+
+export function subscribeToDialogueInspection(listener: () => void) {
+  inspectionListeners.add(listener);
+  return () => { inspectionListeners.delete(listener); };
+}
+
 function normalize(path: string) {
   return path.replace(/\\/g, "/").toLowerCase();
 }

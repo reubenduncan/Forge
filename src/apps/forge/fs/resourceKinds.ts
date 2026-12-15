@@ -24,7 +24,10 @@ const TEMPLATE_KINDS: Record<string, SelectionKind> = {
   utw: "waypoint",
 };
 
-const GFF_EXTS = new Set(["ifo", "are", "git", "gff", "dlg", "jrl", "fac", "gui", "bic"]);
+const GFF_EXTS = new Set([
+  "ifo", "are", "git", "gff", "dlg", "jrl", "fac", "gui", "bic",
+  "pth", "itp", "gvt", "gic", "ptm", "ptt", "dft",
+]);
 const MODEL_EXTS = new Set(["mdl", "mdx"]);
 const TEXTURE_EXTS = new Set(["tpc", "tga", "dds", "png", "jpg", "jpeg"]);
 

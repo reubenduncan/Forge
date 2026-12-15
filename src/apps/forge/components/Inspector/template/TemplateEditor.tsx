@@ -1,7 +1,4 @@
 import { CreatureItemsEditor, isCreatureItemList } from "./CreatureItemsEditor";
-import { ForgeFileSystem } from "@/apps/forge/ForgeFileSystem";
-import { fileExists, writeFile, type ExportTarget } from "@/apps/forge/helpers/AssetExtraction";
-import { Button } from "@/apps/forge/ui/button";
 import { CreatureListEditor, isCreatureList } from "./CreatureListEditor";
 import { sceneObject, updateSceneTemplate } from "@/apps/forge/scene/sceneEditing";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
@@ -64,6 +61,7 @@ const FieldRow: React.FC<FieldRowProps> = ({ def, struct, dynOptions, onChange }
     : widget;
 
   const handleChange = (value: any) => {
+    if (!onChange) return;
     try {
       if (gffType === KotOR.GFFDataType.RESREF && (typeof value !== "string" || !/^[a-z0-9_]{0,16}$/i.test(value))) return;
       field.setValue(value);
@@ -202,36 +200,6 @@ async function resolveModelResref(
     console.warn("Failed to resolve model from", twoDARef.table, e);
     return null;
   }
-}
-
-function SaveCharacterTemplate({ path, root }: { path: string; root: KotOR.GFFStruct }) {
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const filename = path.split(/[\\/]/).pop();
-  if (!filename || !/^[a-z0-9_]{1,16}\.utc$/i.test(filename)) return null;
-  return <div className="grid gap-1 px-3 py-2 text-xs">
-    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async () => {
-      setBusy(true);
-      setStatus("");
-      try {
-        const folder = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Save Character Template" });
-        if (!folder?.path && !folder?.handle) return;
-        const target: ExportTarget = folder.handle
-          ? { type: "browser", handle: folder.handle as FileSystemDirectoryHandle }
-          : { type: "electron", path: folder.path };
-        const blueprint = await loadTemplateGFF(path);
-        if (blueprint?.RootNode !== root) throw new Error("The character template changed before it could save.");
-        if (await fileExists(filename, target) && !window.confirm(`Replace ${filename}?`)) return;
-        await writeFile(filename, blueprint.getExportBuffer(), target);
-        setStatus(`Saved ${filename}`);
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : String(error));
-      } finally {
-        setBusy(false);
-      }
-    }}>Save Character Template…</Button>
-    {status && <p role="status">{status}</p>}
-  </div>;
 }
 
 interface Props {
@@ -392,9 +360,8 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
       {sharedTemplate && <div className="px-3 py-2 text-xs text-muted-foreground">
         Template edits apply to all instances of this resource in the module.
       </div>}
-      <fieldset disabled={playMode || (!!object && !sharedTemplate)}>
-      {schema.kind === "creature" && typeof data?.index !== "number" && !data?.isArchiveEntry &&
-        <SaveCharacterTemplate key={selection.id} path={data?.path ?? selection.id} root={struct} />}
+      {!sharedTemplate && <div className="px-3 py-2 text-xs text-muted-foreground">Read-only template</div>}
+      <fieldset disabled={playMode || !sharedTemplate}>
       {schema.categories.map((cat) => {
         const hasFields = cat.fields.some(f => struct.hasField?.(f.field) ||
           (schema.kind === "creature" && (isCreatureList(f.field) || isCreatureItemList(f.field))));
@@ -416,7 +383,7 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
         );
       })}
       </fieldset>
-      <TemplateModelPreview struct={struct} modelResref={modelResref} schema={schema} />
+      <TemplateModelPreview modelResref={modelResref} />
     </>
   );
 };

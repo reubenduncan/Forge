@@ -13,7 +13,9 @@ import {
   addLink, addNode, branches, canMoveBranch, deleteNode, moveBranch, nodes, nodeText, opposite, setField, shiftLink,
   type DialogueLink, type NodeRef,
 } from "./dialogueGraph";
-import { loadDialogue, moduleDialogueSelection, useModuleDialogues, publishDialogueInspection, saveDialogueFile, type DialogueSource } from "./dialogueSource";
+import { loadDialogue, moduleDialogueSelection, useModuleDialogues, publishDialogueInspection, saveDialogueFile, saveDialogueText, type DialogueSource } from "./dialogueSource";
+
+import { exportDialogueText, importDialogueText } from "./dialogueText";
 
 const DT = KotOR.GFFDataType;
 const control = "min-w-0 rounded border border-border bg-background px-2 py-1 text-xs focus:border-primary";
@@ -190,6 +192,9 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
   const [document, setDocument] = useState<OpenDialogue>();
   const documents = useRef(new Map<string, OpenDialogue>());
   const fileInput = useRef<HTMLInputElement>(null);
+  const textInput = useRef<HTMLInputElement>(null);
+  const activeSource = useRef(source);
+  activeSource.current = source;
   const [selected, select] = useState<SelectedNode>();
   const dragging = useRef<SelectedNode | undefined>(undefined);
   const [hover, setHover] = useState<{ key: string; position: "before" | "after" | "inside" }>();
@@ -247,9 +252,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
   const activeDoc = document?.source === source ? document : undefined;
   const root = activeDoc?.gff.RootNode;
   const editable = !playMode && (!activeDoc?.source.session || activeDoc.source.session === session);
-  const change = () => {
-    if (!activeDoc || !editable) return;
-    const doc = documents.current.get(activeDoc.source.id);
+  const commit = (doc: OpenDialogue) => {
     doc.edited++;
     setDocument({ ...doc });
     if (doc.source.resource && doc.source.session === ModuleSession.current) {
@@ -262,6 +265,62 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
     }
     publishDialogueInspection(doc.source, doc.gff);
   };
+  const change = () => {
+    if (activeDoc && editable) commit(documents.current.get(activeDoc.source.id));
+  };
+
+  const importText = async (file: File) => {
+    if (saving || loading || !editable) return;
+    setSaving(true);
+    setError("");
+    setStatus("");
+    try {
+      const input = await file.text();
+      if (activeSource.current !== source || useForgeStore.getState().playMode ||
+        (source?.session && source.session !== ModuleSession.current)) return;
+      const gff = importDialogueText(input, activeDoc?.gff);
+      if (activeDoc) {
+        if ((nodes(root, "entry").length || nodes(root, "reply").length) &&
+          !window.confirm(`Replace the dialogue graph in ${activeDoc.source.name} with the imported text?`)) return;
+        const doc = documents.current.get(activeDoc.source.id);
+        doc.gff = gff;
+        select(undefined);
+        setCollapsed(new Set());
+        finishDrag();
+        commit(doc);
+        setStatus("Dialogue text imported.");
+      } else {
+        const basename = file.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 16);
+        const imported = {
+          id: `imported-dlg:${crypto.randomUUID()}`, name: `${basename || "dialogue"}.dlg`,
+          read: async () => gff.getExportBuffer(),
+        };
+        documents.current.set(imported.id, { source: imported, gff, edited: 1, saved: 0 });
+        open(imported);
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const exportText = async () => {
+    if (!activeDoc || saving) return;
+    setSaving(true);
+    setError("");
+    setStatus("");
+    try {
+      if (await saveDialogueText(activeDoc.source.name, exportDialogueText(activeDoc.gff.RootNode))) {
+        setStatus("Dialogue text exported.");
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const finishDrag = () => {
     dragging.current = undefined;
     setHover(undefined);
@@ -318,6 +377,13 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
         event.currentTarget.value = "";
         if (file) open({ id: `picked-dlg:${crypto.randomUUID()}`, name: file.name, read: async () => new Uint8Array(await file.arrayBuffer()) });
       }} />
+      <Button type="button" variant="outline" size="sm" disabled={saving || loading || !editable}
+        onClick={() => textInput.current?.click()}>Import Text…</Button>
+      <input ref={textInput} type="file" accept=".ink,.txt" hidden onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (file) void importText(file);
+      }} />
       {moduleSources.length > 0 && <select aria-label="Module dialogue" className={control} value=""
         onChange={event => { const next = moduleSources.find(item => item.id === event.currentTarget.value); if (next) setSelection(moduleDialogueSelection(next)); }}>
         <option value="">Open Module Dialogue…</option>
@@ -341,9 +407,26 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
             setError(error instanceof Error ? error.message : String(error));
           } finally { setSaving(false); }
         }}>Save Dialogue As…</Button>
+        <Button type="button" variant="outline" size="sm" disabled={saving}
+          onClick={() => void exportText()}>Export Text…</Button>
         {activeDoc.source.resource && <span className="text-xs text-muted-foreground">Included in scene saves and builds</span>}
       </>}
     </div>
+    <details className="border-b border-border px-3 py-1 text-xs">
+      <summary className="cursor-pointer text-muted-foreground">Dialogue text format</summary>
+      <pre className="my-2 overflow-auto">{`=== start ===
+-> greeting ? can_talk
+
+=== entry greeting ===
+@speaker dockmaster
+: Welcome aboard.
+@action log_arrival
+* -> answer
+
+=== reply answer ===
+: Thanks!`}</pre>
+      <p className="pb-1 text-muted-foreground">Import replaces the open dialogue graph, or opens a new dialogue. The text format carries the branches, tags, displayed text, and script names.</p>
+    </details>
     {error && <p role="alert" className="px-3 py-2 text-xs text-destructive">{error}</p>}
     {status && <p role="status" className="px-3 py-2 text-xs">{status}</p>}
     {loading && <p className="p-3 text-xs">Loading dialogue…</p>}

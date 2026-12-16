@@ -89,8 +89,7 @@ export function moveBranch(root: KotOR.GFFStruct, target: NodeRef, incoming?: Di
   return { kind: target.kind, link, owner, parent };
 }
 
-export function addNode(root: KotOR.GFFStruct, parent?: NodeRef) {
-  const kind = parent ? opposite(parent.kind) : "entry";
+export function appendNode(root: KotOR.GFFStruct, kind: NodeKind): NodeRef {
   const label = kind === "entry" ? "EntryList" : "ReplyList";
   const list = root.getFieldByLabel(label) ?? root.addField(new KotOR.GFFField(DT.LIST, label));
   const node = new KotOR.GFFStruct(0);
@@ -101,6 +100,11 @@ export function addNode(root: KotOR.GFFStruct, parent?: NodeRef) {
   setField(node, "PlotIndex", DT.INT, -1);
   const target = { kind, node };
   list.addChildStruct(node);
+  return target;
+}
+
+export function addNode(root: KotOR.GFFStruct, parent?: NodeRef) {
+  const target = appendNode(root, parent ? opposite(parent.kind) : "entry");
   return { ...target, incoming: addLink(root, target, parent) };
 }
 

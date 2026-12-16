@@ -166,9 +166,7 @@ function addModuleDialogue(session: ModuleSession, resref: string, gff: KotOR.GF
   });
 }
 
-export function createModuleDialogue() {
-  const session = editableSession();
-  const resref = uniqueDialogueName(session, "new_dialogue");
+export function blankDialogue() {
   const gff = new KotOR.GFFObject();
   gff.FileType = "DLG ";
   const dt = KotOR.GFFDataType;
@@ -182,7 +180,12 @@ export function createModuleDialogue() {
   for (const label of ["EndConversation", "EndConverAbort"]) {
     gff.addField(new KotOR.GFFField(dt.RESREF, label)).setValue("");
   }
-  addModuleDialogue(session, resref, gff);
+  return gff;
+}
+
+export function createModuleDialogue() {
+  const session = editableSession();
+  addModuleDialogue(session, uniqueDialogueName(session, "new_dialogue"), blankDialogue());
 }
 
 function currentDialogue(source: DialogueSource) {
@@ -266,12 +269,21 @@ export async function loadDialogue(source: DialogueSource) {
 
 export async function saveDialogueFile(name: string, gff: KotOR.GFFObject) {
   if (!/^[a-z0-9_]{1,16}\.dlg$/i.test(name)) throw new Error("Use a valid dialogue resource filename.");
-  const directory = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Save Dialogue File" });
+  return writeDialogueFile(name, gff.getExportBuffer(), "Save Dialogue File");
+}
+
+export function saveDialogueText(name: string, text: string) {
+  const base = name.replace(/\.dlg$/i, "").replace(/[^a-z0-9_-]/gi, "_") || "dialogue";
+  return writeDialogueFile(`${base}.ink`, new TextEncoder().encode(text), "Export Dialogue Text");
+}
+
+async function writeDialogueFile(name: string, buffer: Uint8Array, title: string) {
+  const directory = await ForgeFileSystem.showOpenDirectoryDialog({ title });
   if (!directory?.path && !directory?.handle) return false;
   const target: ExportTarget = directory.handle
     ? { type: "browser", handle: directory.handle as FileSystemDirectoryHandle }
     : { type: "electron", path: directory.path };
   if (await fileExists(name, target) && !window.confirm(`Replace ${name}?`)) return false;
-  await writeFile(name, gff.getExportBuffer(), target);
+  await writeFile(name, buffer, target);
   return true;
 }

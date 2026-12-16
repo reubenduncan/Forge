@@ -75,9 +75,9 @@ export class TwoDAObject {
     let str = "";
     let ch;
     this.columns = ["__rowlabel"];
-    while ((ch = br.readChar()).charCodeAt(0) != 0){
-      if(ch.charCodeAt(0) != 9){
-        str = str + ch;
+    while ((ch = br.readUInt8()) !== 0){
+      if(ch !== 9){
+        str += String.fromCharCode(ch);
       }else{
         this.columns.push(str);
         str = '';
@@ -87,14 +87,17 @@ export class TwoDAObject {
     this.ColumnCount = this.columns.length - 1;
     this.RowCount = br.readUInt32();
 
+    if (this.RowCount > br.buffer.length - br.position) throw new Error("Invalid 2DA row count.");
+
     //Get the row index numbers
     let RowIndexes = [];
     for (let i = 0; i < this.RowCount; i++){
       let rowIndex = "";
       let c;
 
-      while ((c = br.readChar()).charCodeAt(0) != 9){
-        rowIndex = rowIndex + c;
+      while ((c = br.readUInt8()) !== 9){
+        if (!c) throw new Error("Invalid 2DA row label.");
+        rowIndex += String.fromCharCode(c);
       }
 
       RowIndexes[i] = (rowIndex);
@@ -102,6 +105,7 @@ export class TwoDAObject {
 
     //Get the Row Data Offsets
     this.CellCount = this.ColumnCount * this.RowCount;
+    if (this.CellCount * 2 + 2 > br.buffer.length - br.position) throw new Error("Truncated 2DA cell offsets.");
     let offsets = [];
     for (let i = 0; i < this.CellCount; i++){
       offsets[i] = br.readUInt16();
@@ -129,8 +133,8 @@ export class TwoDAObject {
         let token = "";
         let c;
 
-        while((c = br.readChar()).charCodeAt(0) != 0)
-          token = token + c;
+        while((c = br.readUInt8()) !== 0)
+          token += String.fromCharCode(c);
 
         if(token == "")
           token = "****";
@@ -163,34 +167,31 @@ export class TwoDAObject {
       bw.writeByte(0x00); //Null Terminate Columns List
 
       const indexes = Object.keys(this.rows);
+      const columns = this.columns.slice(1);
       //Write the row count as a UInt32
       bw.writeUInt32(indexes.length);
 
       for(let i = 0; i < indexes.length; i++){
-        bw.writeChars(indexes[i]);
+        bw.writeChars(String(this.rows[indexes[i]].__rowlabel ?? indexes[i]));
         bw.writeByte(0x09); //HT Delineate Row Index Entry 
       }
 
       const valuesWriter = new BinaryWriter();
-      const values = new Map<string, number>(); //value, offset
-      // values.set('Some Value', 0);
-      for(let i = 0; i < indexes.length; i++){
-        const index = indexes[i];
+      const values = new Map<string, number>();
+      for (const index of indexes) {
         const row = this.rows[index];
-        const rowKeys = Object.keys(row);
-        for(let j = 0; j < rowKeys.length; j++){
-          const key = rowKeys[j];
-          if(key != '__rowlabel' && key != '__index'){
-            const value: string = row[key] == '****' ? '' : String(row[key]);
-            if(values.has(value)){
-              bw.writeUInt16(values.get(value));
-            }else{
-              const offset = valuesWriter.position;
-              bw.writeUInt16(offset);
-              valuesWriter.writeStringNullTerminated(value);
-              values.set(value, offset);
+        for (const key of columns) {
+          const value = row[key] === "****" ? "" : String(row[key] ?? "");
+          let offset = values.get(value);
+          if (offset === undefined) {
+            offset = valuesWriter.position;
+            if (offset + value.length + 1 > 0xffff) {
+              throw new Error("The 2DA cell data exceeds the binary format limit.");
             }
+            valuesWriter.writeStringNullTerminated(value);
+            values.set(value, offset);
           }
+          bw.writeUInt16(offset);
         }
       }
 

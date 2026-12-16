@@ -1,3 +1,5 @@
+import { TwoDAEditor, type TwoDASource } from "@/apps/forge/components/TwoDA/TwoDAEditor";
+import { readSelectedResource, selectionResource } from "@/apps/forge/fs/selectedResource";
 import { JournalEditor } from "@/apps/forge/components/Journal/JournalEditor";
 import { selectedJournal, type JournalSource } from "@/apps/forge/components/Journal/journalSource";
 import React, { useEffect, useState } from "react";
@@ -11,6 +13,7 @@ const tabClass = "border-b-2 border-transparent px-3 py-1.5 text-xs text-muted-f
 
 export const ScenePanel: React.FC = () => {
   const [tab, setTab] = useState("viewport");
+  const [twoDA, setTwoDA] = useState<TwoDASource>();
   const [journal, setJournal] = useState<JournalSource>();
   const [source, setSource] = useState<DialogueSource>();
   const selection = useForgeStore(state => state.selection);
@@ -41,6 +44,11 @@ export const ScenePanel: React.FC = () => {
       setJournal(selected);
       setTab("journal");
     }
+    const resource = selectionResource(selection);
+    if (resource?.ext.toLowerCase() === "2da") {
+      setTwoDA({ id: resource.path, name: resource.name, read: () => readSelectedResource(resource) });
+      setTab("2da");
+    }
   }, [selection, playMode]);
 
   useEffect(() => {
@@ -54,6 +62,7 @@ export const ScenePanel: React.FC = () => {
       <Tabs.Trigger value="viewport" className={tabClass}>3D Viewport</Tabs.Trigger>
       <Tabs.Trigger value="dialogue" className={tabClass} disabled={playMode}>Dialogue</Tabs.Trigger>
       <Tabs.Trigger value="journal" className={tabClass} disabled={playMode}>Journal</Tabs.Trigger>
+      <Tabs.Trigger value="2da" className={tabClass} disabled={playMode}>2DA</Tabs.Trigger>
     </Tabs.List>
     <Tabs.Content value="viewport" forceMount className="min-h-0 flex-1 data-[state=inactive]:hidden">
       <SceneView active={tab === "viewport"} />
@@ -63,6 +72,9 @@ export const ScenePanel: React.FC = () => {
     </Tabs.Content>
     <Tabs.Content value="journal" forceMount className="min-h-0 flex-1 data-[state=inactive]:hidden">
       <JournalEditor source={journal} open={setJournal} />
+    </Tabs.Content>
+    <Tabs.Content value="2da" forceMount className="min-h-0 flex-1 data-[state=inactive]:hidden">
+      <TwoDAEditor source={twoDA} open={setTwoDA} />
     </Tabs.Content>
   </Tabs.Root>;
 };

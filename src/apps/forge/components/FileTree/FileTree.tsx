@@ -18,6 +18,7 @@ import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import { mapExtToSelectionKind, isModuleContainer, isArchiveContainer } from "@/apps/forge/fs/resourceKinds";
 import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
+import { GameFileExtractionMenu, useGameFileExtractionMenu } from "./GameFileExtractionMenu";
 
 const ROW = "flex items-center gap-1 h-6 px-1 text-xs cursor-pointer select-none rounded-sm hover:bg-accent/60";
 
@@ -30,6 +31,7 @@ interface NodeProps {
 const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
   const selection = useForgeStore((s) => s.selection);
   const setSelection = useForgeStore((s) => s.setSelection);
+  const openExtractionMenu = useGameFileExtractionMenu();
 
   const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
   const selected = selection?.id === entry.path;
@@ -54,6 +56,7 @@ const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
       className={cn(ROW, selected && "bg-accent text-accent-foreground")}
       style={{ paddingLeft: depth * 12 + 8 }}
       onClick={onClick}
+      onContextMenu={event => openExtractionMenu(event, entry)}
       draggable={canPlaceAsset(entry)}
       onDragStart={event => dragSceneAsset(event.dataTransfer, entry)}
       title={entry.path}
@@ -136,6 +139,7 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
   const [loading, setLoading] = useState(false);
   const selection = useForgeStore((s) => s.selection);
   const setSelection = useForgeStore((s) => s.setSelection);
+  const openExtractionMenu = useGameFileExtractionMenu();
 
   const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
   const ext = entry.ext.toLowerCase();
@@ -193,6 +197,7 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
         className={cn(ROW, selected && "bg-accent text-accent-foreground")}
         style={{ paddingLeft: depth * 12 + 8 }}
         onClick={handleRowClick}
+        onContextMenu={event => openExtractionMenu(event, entry)}
         title={entry.path}
       >
         <span onClick={handleChevronClick} className="flex items-center">
@@ -220,6 +225,7 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
                 className={cn(ROW, entrySelected && "bg-accent text-accent-foreground")}
                 style={{ paddingLeft: (depth + 1) * 12 + 8 }}
                 onClick={() => handleEntryClick(ae)}
+                onContextMenu={event => openExtractionMenu(event, { ...ae, isArchiveEntry: true })}
                 draggable={canPlaceAsset(ae)}
                 onDragStart={event => dragSceneAsset(event.dataTransfer, ae)}
                 title={ae.path}
@@ -284,17 +290,19 @@ export const FileTree: React.FC<{ refresh: number }> = ({ refresh }) => {
   }
 
   return (
-    <div className="py-1">
-      {listing.dirs.map((d) => (
-        <DirRow key={d.path} entry={d} depth={0} refresh={refresh} />
-      ))}
-      {listing.files.map((f) =>
-        isArchiveContainer(f.ext) ? (
-          <ArchiveRow key={f.path} entry={f} depth={0} refresh={refresh} />
-        ) : (
-          <FileRow key={f.path} entry={f} depth={0} />
-        )
-      )}
-    </div>
+    <GameFileExtractionMenu>
+      <div className="py-1">
+        {listing.dirs.map((d) => (
+          <DirRow key={d.path} entry={d} depth={0} refresh={refresh} />
+        ))}
+        {listing.files.map((f) =>
+          isArchiveContainer(f.ext) ? (
+            <ArchiveRow key={f.path} entry={f} depth={0} refresh={refresh} />
+          ) : (
+            <FileRow key={f.path} entry={f} depth={0} />
+          )
+        )}
+      </div>
+    </GameFileExtractionMenu>
   );
 };

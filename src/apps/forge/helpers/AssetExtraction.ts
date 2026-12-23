@@ -140,6 +140,18 @@ function collectNodeAssets(node: KotOR.OdysseyModelNode, assets: CollectedAssets
   }
 }
 
+/** Native model dependencies, including lightmaps and animation supermodels. */
+export function modelDependencies(model: KotOR.OdysseyModel): CollectedAssets {
+  const assets: CollectedAssets = { models: new Set(), textures: new Set() };
+  if (model.rootNode) collectNodeAssets(model.rootNode, assets);
+  const superName = model.modelHeader?.superModelName?.toLowerCase().trim();
+  if (superName && superName !== "null") assets.models.add(superName);
+  for (const refs of [assets.models, assets.textures]) {
+    for (const ref of refs) if (!ref.trim() || ref.trim() === "null") refs.delete(ref);
+  }
+  return assets;
+}
+
 export async function collectModelAssets(
   resref: string,
   visited: Set<string>,
@@ -171,18 +183,10 @@ export async function collectModelAssets(
   }
   if (!odysseyModel) return;
 
-  const assets: CollectedAssets = { models: new Set(), textures: new Set() };
-  if (odysseyModel.rootNode) {
-    collectNodeAssets(odysseyModel.rootNode, assets);
-  }
+  const assets = modelDependencies(odysseyModel);
 
   for (const tex of assets.textures) {
     allTextures.add(tex);
-  }
-
-  const superName = odysseyModel.modelHeader?.superModelName?.toLowerCase().trim();
-  if (superName && superName.length && superName !== 'null') {
-    assets.models.add(superName);
   }
 
   for (const childModel of assets.models) {

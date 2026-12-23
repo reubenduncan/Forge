@@ -114,7 +114,7 @@ export class AudioFile {
     let riffSize = this.reader.readUInt32(); //for an MP3 this will be 50
     this.reader.seek(0);
 
-    if(Utility.ArrayMatch(flag, fakeHeaderTest)) {
+    if(Utility.ArrayMatch(flag, fakeHeaderTest) && Utility.ArrayMatch(this.reader.buffer.subarray(470, 474), riffHeaderTest)) {
       this.audioType = AudioFileAudioType.WAVE;
 
       this.reader = this.reader.slice(470, this.reader.length()); //Remove the fake data
@@ -127,9 +127,6 @@ export class AudioFile {
 
     //Test for RIFF header
     if(Utility.ArrayMatch(flag, riffHeaderTest)) {
-      this.header = this.readWavHeader(this.reader);
-      this.reader.seek(0);
-
       //Test for MP3 offset
       if(riffSize == 50){
         this.audioType = AudioFileAudioType.MP3;
@@ -141,6 +138,8 @@ export class AudioFile {
       }else{
         //Looks like we have a real wave file
         this.audioType = AudioFileAudioType.WAVE;
+        this.header = this.readWavHeader(this.reader);
+        this.reader.seek(0);
         return;
       }
     }
@@ -172,9 +171,9 @@ export class AudioFile {
 
     if(this.audioType == AudioFileAudioType.WAVE){
       if(this.header.format == AudioFileWaveEncoding.ADPCM){
-        const RAW_PCM_DATA_OFFSET = 60;
-        this.reader.seek(RAW_PCM_DATA_OFFSET);
-        const dataADPCM = this.reader.readBytes(this.reader.length() - (RAW_PCM_DATA_OFFSET));
+        const dataOffset = this.header.dataOffset;
+        this.reader.seek(dataOffset);
+        const dataADPCM = this.reader.readBytes(Math.min(this.header.dataSize, this.reader.length() - dataOffset));
         const adpcm = new ADPCMDecoder({
           sampleRate: this.header.sampleRate,
           frameSize: this.header.frameSize,
@@ -264,13 +263,10 @@ export class AudioFile {
 
   buildWave(header: any, data: Uint8Array){
 
-    let riffHeaderLen = 8;
-    let waveHeaderLen = 56;
-
-    let buffer = new Uint8Array( data.length + 44 );//data.length + riffHeaderLen + waveHeaderLen );
+    let buffer = new Uint8Array( data.length + 44 );
     let bWriter = new BinaryWriter(buffer);
 
-    let riffSize = data.length + waveHeaderLen;
+    let riffSize = data.length + 36;
 
     //console.log(header)
     //console.log((header.channels == 2 ? 4 : 2))
@@ -289,7 +285,7 @@ export class AudioFile {
     bWriter.writeUInt16(1);
     bWriter.writeUInt16(header.channels);
     bWriter.writeUInt32(header.sampleRate);
-    bWriter.writeUInt32(header.sampleRate * 4);
+    bWriter.writeUInt32(header.sampleRate * header.channels * 2);
     bWriter.writeUInt16((header.bits * header.channels) / 8);
     bWriter.writeUInt16(header.bits);
     //bWriter.WriteUInt16(0);

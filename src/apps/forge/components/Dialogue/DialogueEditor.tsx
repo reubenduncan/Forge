@@ -83,33 +83,26 @@ function TextProperty({ struct, field, label, type, changed }: {
   </label>;
 }
 
-function LinkPicker({ root, parent, changed }: {
-  root: KotOR.GFFStruct; parent: NodeRef; changed: (target: SelectedNode) => void;
+function LinkMenu({ root, parent, linked }: {
+  root: KotOR.GFFStruct; parent?: NodeRef; linked: (target: SelectedNode) => void;
 }) {
-  const [index, setIndex] = useState("");
-  const kind = opposite(parent.kind);
+  const kind = parent ? opposite(parent.kind) : "entry";
   const choices = nodes(root, kind);
-  return <div className="flex flex-wrap items-center gap-2">
-    <Button type="button" size="sm" variant="outline" onClick={() => changed(addNode(root, parent))}>
-      {kind === "entry" ? "Add Entry" : "Add Reply"}
-    </Button>
-    {choices.length > 0 && <>
-      <select className={control + " flex-1"} aria-label={`Existing ${kind} to link`} value={index}
-        onChange={event => setIndex(event.currentTarget.value)}>
-        <option value="">Choose existing {kind}…</option>
-        {choices.map((node, i) => <option key={node.uuid} value={i}>
-          {i} · {nodeText(node).trim().slice(0, 90) || "(empty)"}
-        </option>)}
-      </select>
-      <Button type="button" size="sm" variant="outline" disabled={index === "" || !choices[Number(index)]}
-        onClick={() => {
-          const target = { kind, node: choices[Number(index)] };
-          if (!target.node) return;
-          changed({ ...target, incoming: addLink(root, target, parent) });
-          setIndex("");
-        }}>Link</Button>
-    </>}
-  </div>;
+  if (!choices.length) return null;
+  return <ContextMenu.Sub>
+    <ContextMenu.SubTrigger className={contextItem}>Link Existing {kind === "entry" ? "Entry" : "Reply"} ▸</ContextMenu.SubTrigger>
+    <ContextMenu.Portal>
+      <ContextMenu.SubContent className="z-50 max-h-72 max-w-64 overflow-auto rounded border border-border bg-popover p-1 text-popover-foreground shadow-md">
+        {choices.map((node, index) => <ContextMenu.Item key={node.uuid}
+          className={contextItem + " truncate"} onSelect={() => {
+            const target = { kind, node };
+            linked({ ...target, incoming: addLink(root, target, parent) });
+          }}>
+          {index} · {nodeText(node).trim() || "(empty)"}
+        </ContextMenu.Item>)}
+      </ContextMenu.SubContent>
+    </ContextMenu.Portal>
+  </ContextMenu.Sub>;
 }
 
 function confirmDelete(root: KotOR.GFFStruct, node: NodeRef, change: () => void) {
@@ -127,7 +120,6 @@ function NodeDetails({ root, selected, change, select, active }: {
   const fields = nodeLabels.filter(([field]) => field !== "Script2" || tsl || node.hasField(field));
   const index = nodes(root, kind).indexOf(node);
   const linkFields = incoming?.link.getFields().filter(field => !["Index", "Active", "Active2"].includes(field.getLabel())) ?? [];
-  const linkIndex = incoming?.owner.getChildStructs().indexOf(incoming.link) ?? -1;
   return <div className="grid gap-3 p-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">{kind === "entry" ? "Entry" : "Reply"} {index}</h2>
@@ -151,6 +143,11 @@ function NodeDetails({ root, selected, change, select, active }: {
     </label>
     <div className="grid gap-2 sm:grid-cols-2">
       {fields.map(([field, label, type]) => <TextProperty key={field} struct={node} field={field} label={label} type={type} changed={change} />)}
+      {incoming && <>
+        <TextProperty struct={incoming.link} field="Active" label="Condition Script" type={DT.RESREF} changed={change} />
+        {(tsl || incoming.link.hasField("Active2")) &&
+          <TextProperty struct={incoming.link} field="Active2" label="Second Condition Script" type={DT.RESREF} changed={change} />}
+      </>}
     </div>
     <DialogueVoicePreview resref={String(node.getFieldByLabel("VO_ResRef")?.getValue() ?? "")} active={active} />
     <details>
@@ -159,30 +156,10 @@ function NodeDetails({ root, selected, change, select, active }: {
         !["Text", "RepliesList", "EntriesList", ...fields.map(([label]) => label)].includes(field.getLabel())) }}
         editing={{ changed: change }} />
     </details>
-    <div className="grid gap-2 border-t border-border pt-2">
-      <h3 className="font-semibold">{kind === "entry" ? "Replies" : "Next Entries"}</h3>
-      <LinkPicker key={node.uuid} root={root} parent={selected} changed={target => { change(); select(target); }} />
-    </div>
-    {incoming && <div className="grid gap-2 border-t border-border pt-2">
-      <h3 className="font-semibold">Incoming Link</h3>
-      <TextProperty struct={incoming.link} field="Active" label="Condition Script" type={DT.RESREF} changed={change} />
-      {(tsl || incoming.link.hasField("Active2")) &&
-        <TextProperty struct={incoming.link} field="Active2" label="Second Condition Script" type={DT.RESREF} changed={change} />}
-      {!!linkFields.length && <details>
-        <summary className="cursor-pointer">Advanced Link Fields</summary>
-        <GFFFieldsView struct={{ getFields: () => linkFields }} editing={{ changed: change }} />
-      </details>}
-      <div className="flex flex-wrap gap-1">
-        <Button type="button" size="sm" variant="outline" disabled={linkIndex <= 0} onClick={() => { if (shiftLink(incoming, -1)) change(); }}>Move Link Up</Button>
-        <Button type="button" size="sm" variant="outline" disabled={linkIndex < 0 || linkIndex >= incoming.owner.getChildStructs().length - 1}
-          onClick={() => { if (shiftLink(incoming, 1)) change(); }}>Move Link Down</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => {
-          incoming.owner.removeChildStruct(incoming.link);
-          select({ kind, node });
-          change();
-        }}>Unlink</Button>
-      </div>
-    </div>}
+    {!!linkFields.length && <details>
+      <summary className="cursor-pointer">Advanced Link Fields</summary>
+      <GFFFieldsView struct={{ getFields: () => linkFields }} editing={{ changed: change }} />
+    </details>}
   </div>;
 }
 
@@ -412,21 +389,6 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
         {activeDoc.source.resource && <span className="text-xs text-muted-foreground">Included in scene saves and builds</span>}
       </>}
     </div>
-    <details className="border-b border-border px-3 py-1 text-xs">
-      <summary className="cursor-pointer text-muted-foreground">Dialogue text format</summary>
-      <pre className="my-2 overflow-auto">{`=== start ===
--> greeting ? can_talk
-
-=== entry greeting ===
-@speaker dockmaster
-: Welcome aboard.
-@action log_arrival
-* -> answer
-
-=== reply answer ===
-: Thanks!`}</pre>
-      <p className="pb-1 text-muted-foreground">Import replaces the open dialogue graph, or opens a new dialogue. The text format carries the branches, tags, displayed text, and script names.</p>
-    </details>
     {error && <p role="alert" className="px-3 py-2 text-xs text-destructive">{error}</p>}
     {status && <p role="status" className="px-3 py-2 text-xs">{status}</p>}
     {loading && <p className="p-3 text-xs">Loading dialogue…</p>}
@@ -485,10 +447,20 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
                           change();
                           select(child);
                         }}>Add Child {row.kind === "entry" ? "Reply" : "Entry"}</ContextMenu.Item>
+                        <LinkMenu root={root} parent={{ kind: row.kind, node: row.node }} linked={target => {
+                          setCollapsed(previous => { const next = new Set(previous); next.delete(row.key); return next; });
+                          select(target);
+                          change();
+                        }} />
                         <ContextMenu.Item className={contextItem} disabled={!canShift(row.incoming, -1)}
                           onSelect={() => { if (shiftLink(row.incoming, -1)) change(); }}>Move Up</ContextMenu.Item>
                         <ContextMenu.Item className={contextItem} disabled={!canShift(row.incoming, 1)}
                           onSelect={() => { if (shiftLink(row.incoming, 1)) change(); }}>Move Down</ContextMenu.Item>
+                        {row.incoming && <ContextMenu.Item className={contextItem} onSelect={() => {
+                          row.incoming.owner.removeChildStruct(row.incoming.link);
+                          if (selected?.incoming?.link === row.incoming.link) select({ kind: row.kind, node: row.node });
+                          change();
+                        }}>Unlink</ContextMenu.Item>}
                         <ContextMenu.Item className={contextItem + " text-destructive"} onSelect={() => {
                           if (confirmDelete(root, { kind: row.kind, node: row.node }, change) && selected?.node === row.node) select(undefined);
                         }}>Delete Node</ContextMenu.Item>
@@ -514,21 +486,10 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
                     select(addNode(root));
                     change();
                   }}>Add Starting Entry</ContextMenu.Item>
-                  {nodes(root, "entry").length > 0 && <ContextMenu.Sub>
-                    <ContextMenu.SubTrigger className={contextItem}>Link Existing Entry ▸</ContextMenu.SubTrigger>
-                    <ContextMenu.Portal>
-                      <ContextMenu.SubContent className="z-50 max-h-72 max-w-64 overflow-auto rounded border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                        {nodes(root, "entry").map((node, index) => <ContextMenu.Item key={node.uuid}
-                          className={contextItem + " truncate"} onSelect={() => {
-                            const target = { kind: "entry" as const, node };
-                            select({ ...target, incoming: addLink(root, target) });
-                            change();
-                          }}>
-                          {index} · {nodeText(node).trim() || "(empty)"}
-                        </ContextMenu.Item>)}
-                      </ContextMenu.SubContent>
-                    </ContextMenu.Portal>
-                  </ContextMenu.Sub>}
+                  <LinkMenu root={root} linked={target => {
+                    select(target);
+                    change();
+                  }} />
                 </ContextMenu.Content>
               </ContextMenu.Portal>}
             </ContextMenu.Root>

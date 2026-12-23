@@ -1,4 +1,4 @@
-import { addToList, exportJournalYaml, importJournalYaml, list, nextStructType } from "./journalYaml";
+import { addToList, exportJournalYaml, importJournalYaml, list, nextStructType, normalizeJournalStructTypes } from "./journalYaml";
 import React, { useEffect, useReducer, useRef, useState } from "react";
 import * as KotOR from "@/KotOR";
 import { Button } from "@/apps/forge/ui/button";
@@ -150,6 +150,7 @@ export function JournalEditor({ source, open }: { source?: JournalSource; open: 
   const stages = quest ? list(quest, "EntryList") : [];
   const change = () => {
     if (!current) return;
+    normalizeJournalStructTypes(current.gff.RootNode);
     const doc = documents.current.get(current.source.id);
     doc.dirty = true;
     setDocument({ ...doc, source: current.source });
@@ -164,8 +165,8 @@ export function JournalEditor({ source, open }: { source?: JournalSource; open: 
     item.addField(new KotOR.GFFField(DT.CEXOSTRING, "Tag", tag));
     item.addField(new KotOR.GFFField(DT.CEXOSTRING, "Comment", ""));
     item.addField(new KotOR.GFFField(DT.CEXOLOCSTRING, "Name"));
-    item.addField(new KotOR.GFFField(DT.INT, "PlanetID", 0));
-    item.addField(new KotOR.GFFField(DT.INT, "PlotIndex", 0));
+    item.addField(new KotOR.GFFField(DT.INT, "PlanetID", -1));
+    item.addField(new KotOR.GFFField(DT.INT, "PlotIndex", -1));
     item.addField(new KotOR.GFFField(DT.DWORD, "Priority", 0));
     item.addField(new KotOR.GFFField(DT.LIST, "EntryList"));
     addToList(root, "Categories", item);

@@ -11,7 +11,14 @@ export function list(struct: GFFStruct, label: string) {
 }
 
 export function nextStructType(siblings: GFFStruct[]) {
-  return siblings.reduce((next, sibling) => Math.max(next, sibling.getType() + 1), 0);
+  return siblings.length;
+}
+
+export function normalizeJournalStructTypes(root: GFFStruct) {
+  list(root, "Categories").forEach((quest, index) => {
+    quest.setType(index);
+    list(quest, "EntryList").forEach((entry, index) => entry.setType(index));
+  });
 }
 
 export function addToList(struct: GFFStruct, label: string, child: GFFStruct) {
@@ -135,7 +142,7 @@ function writeFields(struct: GFFStruct, data: Mapping, specs: readonly FieldSpec
     } else if (type === DT.WORD) {
       parsed = integer(value ?? 0, 0, 65535, at);
     } else if (type === DT.INT) {
-      parsed = integer(value ?? 0, -2147483648, 2147483647, at);
+      parsed = integer(value ?? -1, -2147483648, 2147483647, at);
     } else {
       parsed = integer(value ?? 0, 0, MAX_DWORD, at);
     }
@@ -198,5 +205,6 @@ export function importJournalYaml(gff: GFFObject, input: string) {
       writeFields(entry, patch, entryFields, identity);
     }
   }
+  normalizeJournalStructTypes(result.RootNode);
   return { gff: result, ...counts };
 }

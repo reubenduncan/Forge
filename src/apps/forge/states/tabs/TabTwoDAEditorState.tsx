@@ -98,8 +98,9 @@ export class TabTwoDAEditorState extends TabState {
   }
 
   importFromCSV(csvContent: string): void {
+    const table = KotOR.TwoDAObject.fromCSV(csvContent);
     this.captureUndoSnapshot();
-    this.twoDAObject = KotOR.TwoDAObject.fromCSV(csvContent);
+    this.twoDAObject = table;
     if(this.file instanceof EditorFile){
       this.file.unsaved_changes = true;
       this.editorFileUpdated();

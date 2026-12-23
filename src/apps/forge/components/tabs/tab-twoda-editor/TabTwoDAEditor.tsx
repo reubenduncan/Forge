@@ -70,7 +70,12 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     const reader = new FileReader();
     reader.onload = (ev) => {
       const text = ev.target?.result as string;
-      if(text) tab.importFromCSV(text);
+      if (!text) return;
+      try {
+        tab.importFromCSV(text);
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : String(error));
+      }
     };
     reader.readAsText(file);
     e.target.value = '';

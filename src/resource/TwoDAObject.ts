@@ -238,66 +238,86 @@ export class TwoDAObject {
     return csv;
   }
 
-  /**
-   * Parse a CSV string and populate this instance's columns and rows.
-   * Handles RFC-4180 quoting (values containing commas or double-quotes).
-   * @param csv - The CSV string to parse
-   * @returns A new TwoDAObject populated from the CSV data
-   */
+  /** Import CSV with optional row labels and standard double-quote escaping. */
   static fromCSV(csv: string): TwoDAObject {
-    const obj = new TwoDAObject(undefined);
-
-    const parseCSVLine = (line: string): string[] => {
-      const result: string[] = [];
-      let current = '';
-      let inQuotes = false;
-      for(let i = 0; i < line.length; i++){
-        const ch = line[i];
-        if(ch === '"'){
-          if(inQuotes && i + 1 < line.length && line[i + 1] === '"'){
-            current += '"';
-            i++;
-          }else{
-            inQuotes = !inQuotes;
-          }
-        }else if(ch === ',' && !inQuotes){
-          result.push(current);
-          current = '';
-        }else{
-          current += ch;
-        }
-      }
-      result.push(current);
-      return result;
+    const table = new TwoDAObject();
+    const records: string[][] = [];
+    let record: string[] = [];
+    let field = "";
+    let quoted = false;
+    let closedQuote = false;
+    const endField = () => {
+      record.push(field);
+      field = "";
+      closedQuote = false;
+    };
+    const endRecord = () => {
+      endField();
+      if (record.length > 1 || record[0].trim()) records.push(record);
+      record = [];
     };
 
-    // Normalise line endings
-    const lines = csv.split('\n').map(l => l.endsWith('\r') ? l.slice(0, -1) : l);
-    let lineIdx = 0;
-
-    while(lineIdx < lines.length && lines[lineIdx].trim() === '') lineIdx++;
-    if(lineIdx >= lines.length) return obj;
-
-    const headers = parseCSVLine(lines[lineIdx++]);
-    obj.columns = headers;
-    obj.ColumnCount = Math.max(0, headers.length - 1);
-
-    let rowIdx = 0;
-    while(lineIdx < lines.length){
-      const line = lines[lineIdx++];
-      if(line.trim() === '') continue;
-      const cells = parseCSVLine(line);
-      const row: any = { __index: rowIdx };
-      for(let j = 0; j < headers.length; j++){
-        row[headers[j]] = cells[j] !== undefined ? cells[j] : '****';
+    const input = csv.replace(/^\uFEFF/, "");
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i];
+      if (quoted) {
+        if (ch === '"' && input[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else if (ch === '"') {
+          quoted = false;
+          closedQuote = true;
+        } else {
+          field += ch;
+        }
+      } else if (ch === ",") {
+        endField();
+      } else if (ch === "\n" || ch === "\r") {
+        endRecord();
+        if (ch === "\r" && input[i + 1] === "\n") i++;
+      } else if (closedQuote) {
+        throw new Error(`Unexpected text after a quoted CSV field in record ${records.length + 1}.`);
+      } else if (ch === '"') {
+        if (field.length) throw new Error(`Unexpected quote in CSV record ${records.length + 1}.`);
+        quoted = true;
+      } else {
+        field += ch;
       }
-      obj.rows[rowIdx] = row;
-      rowIdx++;
+    }
+    if (quoted) throw new Error("The CSV ends inside a quoted field.");
+    endRecord();
+
+    const header = records.shift();
+    if (!header?.length) throw new Error("The CSV needs a header row.");
+    const hasLabels = ["__rowlabel", "row label"].includes(header[0].trim().toLowerCase());
+    const columns = hasLabels ? header.slice(1) : header;
+    const seen = new Set(["__rowlabel", "__index", "__proto__"]);
+    const invalidBytes = /[^\x01-\xff]/;
+    for (const column of columns) {
+      const key = column.toLowerCase();
+      if (!column.trim() || seen.has(key) || /[\t\r\n]/.test(column) || invalidBytes.test(column)) {
+        throw new Error(`Invalid or duplicate 2DA column "${column}".`);
+      }
+      seen.add(key);
     }
 
-    obj.RowCount = rowIdx;
-    obj.CellCount = obj.ColumnCount * obj.RowCount;
-    return obj;
+    table.columns = ["__rowlabel", ...columns];
+    table.ColumnCount = columns.length;
+    for (const [index, cells] of records.entries()) {
+      const rowLabel = hasLabels ? cells[0] : String(index);
+      if (cells.length > header.length) throw new Error(`CSV record ${index + 2} has more fields than the header.`);
+      if (!rowLabel.trim() || /[\t\r\n]/.test(rowLabel) || cells.some(cell => invalidBytes.test(cell))) {
+        throw new Error(`CSV record ${index + 2} contains an invalid row label or characters unsupported by binary 2DA.`);
+      }
+      const row: Record<string, string | number> = { __index: index, __rowlabel: rowLabel };
+      for (const [column, key] of columns.entries()) {
+        row[key] = cells[column + Number(hasLabels)] || "****";
+      }
+      table.rows[index] = row;
+    }
+    table.RowCount = records.length;
+    table.CellCount = table.ColumnCount * table.RowCount;
+    return table;
   }
 
   /**

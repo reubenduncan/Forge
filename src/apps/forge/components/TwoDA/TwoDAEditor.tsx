@@ -21,8 +21,12 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
   const [table, setTable] = useState<TableDocument>();
   const documents = useRef(new Map<string, TableDocument>());
   const input = useRef<HTMLInputElement>(null);
+  const csvInput = useRef<HTMLInputElement>(null);
+  const activeSource = useRef(source);
+  activeSource.current = source;
   const [query, setQuery] = useState("");
   const [selectedRow, setSelectedRow] = useState<number>();
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -34,6 +38,7 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
     setQuery("");
     setError("");
     setStatus("");
+    setLoading(false);
     if (!source) return;
     const cached = documents.current.get(source.id);
     if (cached) {
@@ -41,6 +46,7 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
       return;
     }
 
+    setLoading(true);
     setStatus("Loading table…");
     void source.read().then(bytes => {
       if (!active) return;
@@ -57,7 +63,7 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
         setStatus("");
         setError(reason instanceof Error ? reason.message : String(reason));
       }
-    });
+    }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [source]);
 
@@ -117,7 +123,40 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
     setQuery("");
   };
 
-  const save = async () => {
+  const importCsv = async (file: File) => {
+    if (saving || loading) return;
+    setSaving(true);
+    setStatus("");
+    setError("");
+    try {
+      const csv = await file.text();
+      if (activeSource.current !== source) return;
+      const parsed = TwoDAObject.fromCSV(csv);
+      if (table && !window.confirm(`Replace the table in ${source.name} with the CSV contents?`)) return;
+      const document = { columns: parsed.columns, rows: Object.values(parsed.rows) as GridRow[], dirty: true };
+      if (!source) {
+        const id = crypto.randomUUID();
+        documents.current.set(id, document);
+        open({
+          id,
+          name: file.name.replace(/\.csv$/i, "") + ".2da",
+          read: async () => parsed.toExportBuffer(),
+        });
+      } else {
+        documents.current.set(source.id, document);
+        setTable(document);
+        setSelectedRow(undefined);
+        setQuery("");
+        setStatus(`Imported ${document.rows.length} ${document.rows.length === 1 ? "row" : "rows"} from CSV.`);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = async (format: "2da" | "csv") => {
     setSaving(true);
     setStatus("");
     setError("");
@@ -125,20 +164,22 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
       const result = new TwoDAObject();
       result.columns = table.columns;
       result.rows = table.rows;
-      const bytes = result.toExportBuffer();
+      const bytes = format === "csv" ? new TextEncoder().encode(result.toCSV()) : result.toExportBuffer();
       if (!bytes.length) throw new Error("The table could not be encoded as a binary 2DA.");
-      const directory = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Save 2DA File" });
+      const directory = await ForgeFileSystem.showOpenDirectoryDialog({ title: format === "csv" ? "Export CSV" : "Save 2DA File" });
       if (!directory?.path && !directory?.handle) return;
       const target: ExportTarget = directory.handle
         ? { type: "browser", handle: directory.handle as FileSystemDirectoryHandle }
         : { type: "electron", path: directory.path };
       const basename = source.name.replace(/\.2da$/i, "").replace(/[^a-z0-9_]/gi, "_").slice(0, 16);
-      const filename = `${basename || "table"}.2da`;
+      const filename = `${basename || "table"}.${format}`;
       if (await fileExists(filename, target) && !window.confirm(`Replace ${filename}?`)) return;
       await writeFile(filename, bytes, target);
-      const saved = { ...table, dirty: false };
-      documents.current.set(source.id, saved);
-      setTable(current => current === table ? saved : current);
+      if (format === "2da") {
+        const saved = { ...table, dirty: false };
+        documents.current.set(source.id, saved);
+        setTable(current => current === table ? saved : current);
+      }
       setStatus(`Saved ${filename}.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -156,9 +197,16 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
         event.currentTarget.value = "";
         if (file) open({ id: crypto.randomUUID(), name: file.name, read: async () => new Uint8Array(await file.arrayBuffer()) });
       }} />
+      <Button size="sm" variant="outline" disabled={saving || loading} onClick={() => csvInput.current?.click()}>Import CSV…</Button>
+      <input ref={csvInput} type="file" accept=".csv,text/csv" aria-label="Select CSV file" hidden onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (file) void importCsv(file);
+      }} />
       {table && <>
         <span className="font-semibold">{source.name}{table.dirty ? " *" : ""}</span>
-        <Button size="sm" variant="outline" disabled={saving} onClick={() => void save()}>Save 2DA As…</Button>
+        <Button size="sm" variant="outline" disabled={saving} onClick={() => void save("2da")}>Save 2DA As…</Button>
+        <Button size="sm" variant="outline" disabled={saving} onClick={() => void save("csv")}>Export CSV…</Button>
         <Button size="sm" variant="outline" disabled={saving} onClick={() => addRow()}>Add Row</Button>
         <Button size="sm" variant="outline" disabled={!selected || saving} onClick={() => addRow(selected)}>Duplicate Row</Button>
         <Button size="sm" variant="outline" disabled={!selected || saving} onClick={() => {
@@ -175,7 +223,7 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
     </div>
     {status && <p role="status" className="px-3 py-1 text-xs text-muted-foreground">{status}</p>}
     {error && <p role="alert" className="px-3 py-1 text-xs text-destructive">{error}</p>}
-    {!source && <p className="p-3 text-xs text-muted-foreground">Select a .2da resource or open a table file.</p>}
+    {!source && <p className="p-3 text-xs text-muted-foreground">Select a .2da resource, open a table file, or import a CSV.</p>}
     {table && <DataGrid
       key={source.id}
       aria-label="2DA table"

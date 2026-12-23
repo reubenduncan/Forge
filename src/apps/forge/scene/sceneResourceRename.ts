@@ -1,3 +1,7 @@
+import { readIndexedProjectAsset } from "@/apps/forge/project/projectWorkflow";
+import { readModuleAsset } from "@/apps/forge/module/moduleAssets";
+import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
+import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import * as KotOR from "@/apps/forge/KotOR";
 import type { ForgeGameObject } from "@/apps/forge/module-editor/ForgeGameObject";
@@ -113,4 +117,52 @@ export async function renameSceneResource(object: ForgeGameObject, input: string
     undo: () => update(next, previous, true),
     redo: () => update(previous, next),
   });
+}
+
+const templateAssignments = new WeakMap<ForgeGameObject, Promise<void>>();
+
+/** Replace an instance's template reference while retaining its placement. */
+export async function assignSceneTemplate(object: ForgeGameObject, resref: string) {
+  const session = ModuleSession.current;
+  const field = sceneResourceField(object);
+  if (!session || !field || object instanceof ForgeRoom || object.area.git !== session.payload.git) {
+    throw new Error("This object has no replaceable template.");
+  }
+  const previous = String(field.getValue());
+  if (previous === resref) return;
+  const previousBlueprint = object.blueprint;
+  const type = object.templateResType as number;
+  const bytes = await readModuleAsset(resref, type).catch(() => readIndexedProjectAsset(resref, type, session.data.name));
+  const blueprint = new KotOR.GFFObject(bytes);
+  if (!blueprint.RootNode.getFields().length) throw new Error("The selected template is empty.");
+  if (ModuleSession.current !== session || !object.container.parent) throw new Error("The scene changed while loading the template.");
+
+  const apply = (name: string, gff: KotOR.GFFObject) => {
+    if (ModuleSession.current !== session) return;
+    const position = object.position.clone();
+    const orientation = object.quaternion.clone();
+    field.setValue(name);
+    object.blueprint = gff;
+    object.loadFromBlueprint();
+    object.templateResRef = name;
+    if (object instanceof ForgeStore) object.resref = name;
+    object.position.copy(position);
+    object.quaternion.copy(orientation);
+    if (object instanceof ForgeTrigger || object instanceof ForgeEncounter) object.showVertexHelpers(false);
+    else {
+      const reload = (templateAssignments.get(object) ?? Promise.resolve()).then(async () => {
+        if (ModuleSession.current !== session || object.templateResRef !== name) return;
+        object.loadFromBlueprint();
+        object.templateResRef = name;
+        await object.load();
+        object.updateBoundingBox();
+      }).catch(error => console.warn(error));
+      templateAssignments.set(object, reload);
+    }
+    refreshComponents(session);
+    getSceneController().selectGameObject(object);
+  };
+  apply(resref, blueprint);
+  session.history.record({ label: `Change template to ${resref}`, undo: () => apply(previous, previousBlueprint),
+    redo: () => apply(resref, blueprint) });
 }

@@ -1,3 +1,6 @@
+import { ResRefPickerButton } from "@/apps/forge/components/Project/ResourcePicker";
+import { ProjectSession } from "@/apps/forge/project/projectData";
+import { saveGlobalAsset, saveProjectScene } from "@/apps/forge/project/projectWorkflow";
 import React, { useEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { GripVertical } from "lucide-react";
@@ -70,7 +73,7 @@ function TextProperty({ struct, field, label, type, changed }: {
   const value = String(struct.getFieldByLabel(field)?.getValue() ?? "");
   return <label className="grid gap-1">
     {label}
-    <input className={control} defaultValue={value} maxLength={type === DT.RESREF ? 16 : undefined}
+    <div className="flex items-center gap-1"><input key={value} className={control + " min-w-0 flex-1"} defaultValue={value} maxLength={type === DT.RESREF ? 16 : undefined}
       pattern={type === DT.RESREF ? "[a-zA-Z0-9_]*" : undefined}
       onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
       onBlur={event => {
@@ -80,6 +83,10 @@ function TextProperty({ struct, field, label, type, changed }: {
         setField(struct, field, type, input.value);
         changed();
       }} />
+    {type === DT.RESREF && <ResRefPickerButton field={field} value={value} onSelect={resref => {
+      setField(struct, field, type, resref); changed();
+    }} />}
+    </div>
   </label>;
 }
 
@@ -374,7 +381,13 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
           setSaving(true);
           setError("");
           try {
-            if (await saveDialogueFile(activeDoc.source.name, activeDoc.gff)) {
+            let saved: boolean;
+            if (ProjectSession.current) {
+              if (activeDoc.source.session) await saveProjectScene();
+              else await saveGlobalAsset(activeDoc.source.name.replace(/\.dlg$/i, "").toLowerCase(), KotOR.ResourceTypes.dlg, activeDoc.gff.getExportBuffer());
+              saved = true;
+            } else saved = await saveDialogueFile(activeDoc.source.name, activeDoc.gff);
+            if (saved) {
               const doc = documents.current.get(activeDoc.source.id);
               doc.saved = doc.edited;
               setDocument(current => current?.source === doc.source ? { ...doc } : current);
@@ -383,7 +396,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
           } catch (error) {
             setError(error instanceof Error ? error.message : String(error));
           } finally { setSaving(false); }
-        }}>Save Dialogue As…</Button>
+        }}>{ProjectSession.current ? "Save Dialogue" : "Save Dialogue As…"}</Button>
         <Button type="button" variant="outline" size="sm" disabled={saving}
           onClick={() => void exportText()}>Export Text…</Button>
         {activeDoc.source.resource && <span className="text-xs text-muted-foreground">Included in scene saves and builds</span>}

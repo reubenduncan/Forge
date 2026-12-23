@@ -63,6 +63,11 @@ export async function readSceneFolder(directory: string, handle?: FileSystemDire
       ? savedPart : isMainResource(type) ? "main" : "companion";
     groups[part].push({ resref, type, buffer: await read() });
   }
+  return createSceneArchives(groups, manifest?.name);
+}
+
+export async function createSceneArchives(groups: Record<ResourcePart, { resref: string; type: number; buffer: Uint8Array }[]>, name?: string) {
+  const rt = KotOR.ResourceTypes;
   const ifoResource = groups.main.find(resource => resource.type === rt.ifo && resource.resref === "module");
   if (!ifoResource || ifoResource.buffer.length < 56) throw new Error("The scene folder needs a valid module.ifo.");
   const ifo = new KotOR.GFFObject(ifoResource.buffer);
@@ -83,5 +88,5 @@ export async function readSceneFolder(directory: string, handle?: FileSystemDire
     dialogueArchive = await new KotOR.ERFObject(erf.getExportBuffer()).load();
     archives.push(dialogueArchive);
   }
-  return { archive, archives, dialogueArchive, area, name: manifest?.name };
+  return { archive, archives, dialogueArchive, area, name };
 }

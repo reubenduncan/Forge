@@ -1,3 +1,7 @@
+import { saveGlobalAsset } from "@/apps/forge/project/projectWorkflow";
+import { resourceKey } from "@/apps/forge/module/moduleExport";
+import { getSceneController } from "@/apps/forge/scene/sceneController";
+import { readSelectedResource } from "@/apps/forge/fs/selectedResource";
 import { CreatureItemsEditor, isCreatureItemList } from "./CreatureItemsEditor";
 import { CreatureListEditor, isCreatureList } from "./CreatureListEditor";
 import { sceneObject, updateSceneTemplate } from "@/apps/forge/scene/sceneEditing";
@@ -10,8 +14,6 @@ import { defaultWidgetForType, isBooleanField } from "@/apps/forge/components/In
 import { loadTemplateGFF, loadTemplateByResRef, templateKindToResType } from "@/apps/forge/components/Inspector/template/TemplateLoader";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { TemplateModelPreview } from "@/apps/forge/components/Inspector/template/TemplateModelPreview";
-import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
-import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
 import * as KotOR from "@/KotOR";
 import {
   TextField, NumberField, CheckboxField, DropdownField,
@@ -209,9 +211,10 @@ interface Props {
 
 export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
   const playMode = useForgeStore(state => state.playMode);
-  const data = selection.data as { type?: string; index?: number; path?: string; isArchiveEntry?: boolean };
+  const data = selection.data as { type?: string; index?: number; path?: string; isArchiveEntry?: boolean; moduleAsset?: boolean; projectAsset?: boolean; resRef?: string; resType?: number };
   const object = data?.type && typeof data.index === "number" ? sceneObject(data.type, data.index) : undefined;
   const sharedTemplate = object?.blueprint.RootNode.getFields().length ? object.blueprint.RootNode : null;
+  const [assetGff, setAssetGff] = useState<KotOR.GFFObject>();
   const [struct, setStruct] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -229,18 +232,19 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
       const data = selection.data as any;
 
       let rootNode: any = null;
+      let editableGff: KotOR.GFFObject | undefined;
       let loadError: string | null = null;
 
       // Case 1: Archive entry — load via archive provider
       if (sharedTemplate) {
         rootNode = sharedTemplate;
-      } else if (data?.isArchiveEntry === true) {
+      } else if (data?.isArchiveEntry === true || data?.moduleAsset === true || data?.projectAsset === true) {
         try {
-          const provider = getArchiveProvider();
-          const buffer = await provider.readResource(data as ArchiveEntry);
+          const buffer = await readSelectedResource(data);
           if (buffer && buffer.byteLength > 0) {
             const gff = new KotOR.GFFObject(buffer);
             rootNode = gff.RootNode;
+            if (data.moduleAsset || data.projectAsset) editableGff = gff;
           } else {
             loadError = "Empty resource";
           }
@@ -299,6 +303,7 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
 
       if (cancelled) return;
 
+      setAssetGff(editableGff);
       setStruct(rootNode);
       if (loadError) setError(loadError);
       setLoading(false);
@@ -355,13 +360,33 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
     );
   }
 
+  const editable = !!(sharedTemplate || assetGff);
+  const editTemplate = () => {
+    if (sharedTemplate) { updateSceneTemplate(object); return; }
+    if (!assetGff) return;
+    const resref = data.resRef;
+    const type = data.resType;
+    const session = ModuleSession.current;
+    const area = getSceneController().module?.area;
+    const peer = area && Object.values(area).filter(Array.isArray).flat().find(candidate =>
+      candidate?.sourceStruct && candidate.templateResRef === resref && candidate.templateResType === type);
+    if (peer) {
+      peer.blueprint = assetGff;
+      updateSceneTemplate(peer);
+    } else if (data.projectAsset) {
+      void saveGlobalAsset(resref, type, assetGff.getExportBuffer()).catch(reason => setError(String(reason)));
+    } else if (session) {
+      session.editedResources.set(resourceKey(resref, type), { resref, type, gff: assetGff });
+      session.revision++;
+    }
+  };
   return (
     <>
-      {sharedTemplate && <div className="px-3 py-2 text-xs text-muted-foreground">
+      {editable && <div className="px-3 py-2 text-xs text-muted-foreground">
         Template edits apply to all instances of this resource in the module.
       </div>}
-      {!sharedTemplate && <div className="px-3 py-2 text-xs text-muted-foreground">Read-only template</div>}
-      <fieldset disabled={playMode || !sharedTemplate}>
+      {!editable && <div className="px-3 py-2 text-xs text-muted-foreground">Read-only template</div>}
+      <fieldset disabled={playMode || !editable}>
       {schema.categories.map((cat) => {
         const hasFields = cat.fields.some(f => struct.hasField?.(f.field) ||
           (schema.kind === "creature" && (isCreatureList(f.field) || isCreatureItemList(f.field))));
@@ -369,14 +394,14 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
         return (
           <Section key={cat.id} title={cat.label} defaultOpen={cat.id === "identity"}>
             {cat.fields.map(def => {
-              const onChange = sharedTemplate ? () => updateSceneTemplate(object) : undefined;
+              const onChange = editable ? editTemplate : undefined;
               if (schema.kind === "creature" && isCreatureList(def.field)) {
                 return <CreatureListEditor key={`${struct.uuid}:${def.field}`} root={struct} name={def.field} onEdited={onChange} />;
               }
               if (schema.kind === "creature" && isCreatureItemList(def.field)) {
                 return <CreatureItemsEditor key={`${struct.uuid}:${def.field}`} root={struct} name={def.field} onEdited={onChange} />;
               }
-              if (!struct.hasField(def.field) || (sharedTemplate && ["TemplateResRef", "ResRef"].includes(def.field))) return null;
+              if (!struct.hasField(def.field) || (editable && ["TemplateResRef", "ResRef"].includes(def.field))) return null;
               return <FieldRow key={def.field} def={def} struct={struct} dynOptions={dynOptionsMap[def.field]} onChange={onChange} />;
             })}
           </Section>

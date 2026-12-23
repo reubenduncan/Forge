@@ -183,6 +183,8 @@ export class ResourceLoader {
   }
 
   static getCache(resId: number, resRef: string): Uint8Array {
+    const project = ResourceLoader.CacheScopes[CacheScope.PROJECT].get(resId);
+    if (project?.has(resRef)) return project.get(resRef);
     if(ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).get(resRef);
     }

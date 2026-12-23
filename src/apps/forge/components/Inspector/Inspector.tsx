@@ -1,3 +1,5 @@
+import { isTextResource } from "./textResourceTypes";
+import { useUnsavedInspectorText } from "./TextResourceInspector";
 import { ResourcePreview, supportsResourcePreview } from "./ResourcePreview";
 import { readSelectedResource, selectionResource } from "@/apps/forge/fs/selectedResource";
 import { SceneResourceReference } from "./SceneResourceReference";
@@ -63,6 +65,7 @@ const Header: React.FC<{ icon: React.ReactNode; title: string; subtitle?: string
 
 /** Right-hand inspector. Routes by selection kind and reads from ModuleSession. */
 export const Inspector: React.FC = () => {
+  useUnsavedInspectorText();
   const selection = useForgeStore((s) => s.selection);
   const playMode = useForgeStore((s) => s.playMode);
   const moduleData = useForgeStore((s) => s.moduleData);
@@ -82,14 +85,17 @@ export const Inspector: React.FC = () => {
     );
   }
 
-  const session = ModuleSession.current;
+  const session = moduleData && ModuleSession.current?.data.name === moduleData.name
+    ? ModuleSession.current : null;
 
-  const entry = selection.data as (Partial<ArchiveEntry> & { isArchiveEntry?: boolean }) | undefined;
+  const entry = selection.data as (Partial<ArchiveEntry> & { isArchiveEntry?: boolean; moduleAsset?: boolean; projectAsset?: boolean; projectFile?: boolean }) | undefined;
   const ext = entry?.ext?.toLowerCase() ?? "";
   const kind = ext ? mapExtToSelectionKind(ext) : selection.kind;
   const schema = TEMPLATE_SCHEMAS[kind];
 
-  if (kind === "gff" || ext === "jrl" || supportsResourcePreview(ext) || (entry?.isArchiveEntry && !schema)) {
+  if (entry?.projectFile) return <ResourceView key={selection.id} selection={selection} isGff={kind === "gff" || !!schema} />;
+
+  if (kind === "gff" || ext === "jrl" || supportsResourcePreview(ext, entry?.name) || ((entry?.isArchiveEntry || entry?.moduleAsset || entry?.projectAsset) && !schema)) {
     return <ResourceView key={selection.id} selection={selection} isGff={kind === "gff"} />;
   }
 
@@ -243,7 +249,7 @@ function RemoveObject({ object }: { object: NonNullable<ReturnType<typeof sceneO
 }
 
 const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({ selection, isGff }) => {
-  const entry = selection.data as (ArchiveEntry & { isArchiveEntry?: boolean }) | undefined;
+  const entry = selection.data as (ArchiveEntry & { isArchiveEntry?: boolean; projectFile?: boolean }) | undefined;
   const archived = !!entry?.isArchiveEntry;
   const path = entry?.path ?? selection.id;
   const [loading, setLoading] = useState(isGff);
@@ -254,7 +260,7 @@ const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({
   useEffect(() => {
     if (!isGff) return;
     let cancelled = false;
-    const dialogue = selectedDialogue(selection);
+    const dialogue = entry?.projectFile ? undefined : selectedDialogue(selection);
     const sync = () => {
       const current = dialogue && getInspectedDialogue(dialogue);
       if (!current || cancelled) return;
@@ -286,8 +292,9 @@ const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({
     return () => { cancelled = true; unsubscribe?.(); };
   }, [selection, isGff, archived, entry, path]);
 
+  const isText = entry && isTextResource(entry.ext, entry.name);
   return (
-    <div className="h-full overflow-auto forge-scroll">
+    <div className={cn("h-full forge-scroll", isText ? "flex flex-col overflow-hidden" : "overflow-auto")}>
       <Header icon={isGff ? <FileText className="h-4 w-4" /> : <Box className="h-4 w-4" />}
         title={entry?.name ?? selection.label ?? selection.id} subtitle={entry?.ext ?? selection.kind} />
       <Section title={archived ? `${entry.archiveType.toUpperCase()} Resource` : "Resource"}>
@@ -306,7 +313,7 @@ const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({
       )}
       {error && <p role="alert" className="px-3 py-1 text-xs text-destructive">{error}</p>}
       {gff && <Section title="GFF Fields"><GFFFieldsView struct={gff.RootNode} /></Section>}
-      {!isGff && entry && supportsResourcePreview(entry.ext) && <ResourcePreview entry={entry} />}
+      {!isGff && entry && supportsResourcePreview(entry.ext, entry.name) && <ResourcePreview entry={entry} />}
 
     </div>
   );

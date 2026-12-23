@@ -1,5 +1,5 @@
+import { listModuleAssets, readModuleAsset } from "@/apps/forge/module/moduleAssets";
 import * as KotOR from "@/KotOR";
-import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { resourceKey } from "@/apps/forge/module/moduleExport";
 import { ForgeFileSystem } from "@/apps/forge/ForgeFileSystem";
@@ -21,9 +21,9 @@ export function selectedJournal(selection: ForgeSelection | null): JournalSource
   const session = ModuleSession.current;
   const modulePath = session?.payload.modulePath as string | undefined;
   const normalize = (path: string) => path.replace(/\\/g, "/").toLowerCase();
-  const inScene = entry.isArchiveEntry && modulePath && [
+  const inScene = entry.moduleAsset || (entry.isArchiveEntry && modulePath && [
     modulePath, modulePath.replace(/\.(rim|mod)$/i, "_s.rim"),
-  ].some(path => normalize(path) === normalize(entry.archivePath));
+  ].some(path => normalize(path) === normalize(entry.archivePath)));
   return {
     id: inScene ? `module-jrl:${entry.resRef.toLowerCase()}` : selection.id,
     name: entry.name,
@@ -34,28 +34,10 @@ export function selectedJournal(selection: ForgeSelection | null): JournalSource
 }
 
 export function listModuleJournals(session: ModuleSession) {
-  const scene = getSceneController().module;
-  const archives: (KotOR.RIMObject | KotOR.ERFObject)[] =
-    (scene && scene.area.git === session.payload.git ? scene.archives : undefined) ??
-    session.payload.archives ?? (session.payload.archive ? [session.payload.archive] : []);
-  const journals = new Map<string, JournalSource>();
-  const type = KotOR.ResourceTypes.jrl;
-  for (const archive of archives) {
-    const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
-    for (const entry of entries) {
-      if (entry.resType !== type) continue;
-      const resref = entry.resRef.toLowerCase();
-      if (journals.has(resref)) continue;
-      journals.set(resref, {
-        id: `module-jrl:${resref}`,
-        name: `${resref}.jrl`,
-        session,
-        resref,
-        read: () => archive.getResourceBufferByResRef(entry.resRef, type),
-      });
-    }
-  }
-  return [...journals.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return listModuleAssets(session).filter(asset => asset.ext === "jrl").map(({ resref, name, type }) => ({
+    id: `module-jrl:${resref}`, name, session, resref,
+    read: () => readModuleAsset(resref, type),
+  }));
 }
 
 export async function loadJournal(source: JournalSource) {

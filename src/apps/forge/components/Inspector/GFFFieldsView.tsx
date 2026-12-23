@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import { ResRefPickerButton } from "@/apps/forge/components/Project/ResourcePicker";
+import React, { useLayoutEffect, useState } from "react";
 import { ChevronRight, ChevronDown } from "lucide-react";
 import { cn } from "@/apps/forge/ui/lib/utils";
 import * as KotOR from "@/KotOR";
@@ -84,10 +85,13 @@ function ScalarEditor({ field, changed }: { field: KotOR.GFFField; changed: Fiel
       return "";
     }
   };
+  const value = read();
+  const [draft, setDraft] = useState(value);
+  useLayoutEffect(() => { setDraft(value); }, [field, value]);
   if (!numeric && !local && type !== DT.CEXOSTRING && type !== DT.RESREF && type !== DT.CHAR) {
     return <>{formatScalar(field)}</>;
   }
-  return <input
+  return <div className="flex min-w-0 items-center gap-1"><input
     aria-label={label}
     className="w-full min-w-0 rounded border border-border bg-background px-1"
     type={numeric ? "number" : "text"}
@@ -95,7 +99,8 @@ function ScalarEditor({ field, changed }: { field: KotOR.GFFField; changed: Fiel
     max={range?.[1]}
     step={range ? 1 : "any"}
     maxLength={type === DT.RESREF ? 16 : type === DT.CHAR ? 1 : undefined}
-    defaultValue={read()}
+    value={draft}
+    onChange={event => setDraft(event.currentTarget.value)}
     onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
     onBlur={event => {
       const input = event.currentTarget;
@@ -103,7 +108,7 @@ function ScalarEditor({ field, changed }: { field: KotOR.GFFField; changed: Fiel
       if (input.value === String(old ?? "")) return;
       if (!input.validity.valid || (numeric && !Number.isFinite(input.valueAsNumber)) ||
         (type === DT.RESREF && !/^[a-z0-9_]*$/i.test(input.value))) {
-        input.value = String(old ?? "");
+        setDraft(old);
         return;
       }
       if (local) {
@@ -115,9 +120,16 @@ function ScalarEditor({ field, changed }: { field: KotOR.GFFField; changed: Fiel
       } else {
         field.setValue(numeric ? input.valueAsNumber : input.value);
       }
+      setDraft(read());
       changed(field);
     }}
-  />;
+  />
+  {type === DT.RESREF && label !== "Tag" && <ResRefPickerButton field={label} value={read()} onSelect={resref => {
+    field.setValue(resref);
+    setDraft(read());
+    changed(field);
+  }} />}
+  </div>;
 }
 
 const FieldRow: React.FC<{ field: KotOR.GFFField; depth: number; editing?: FieldEditing }> = ({ field, depth, editing }) => {
@@ -169,7 +181,7 @@ const FieldRow: React.FC<{ field: KotOR.GFFField; depth: number; editing?: Field
       </span>
       <span className="flex-1 break-all font-mono text-foreground/90">
         {editing && (editing.allows?.(field, depth) ?? true)
-          ? <ScalarEditor field={field} changed={editing.changed} />
+          ? <ScalarEditor key={field.uuid} field={field} changed={editing.changed} />
           : formatScalar(field)}
       </span>
     </div>

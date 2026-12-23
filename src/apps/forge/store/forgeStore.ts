@@ -70,6 +70,14 @@ export interface ForgeStore {
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
 
+  projectPath: string | null;
+  projectName: string;
+  projectRevision: number;
+  projectBusy: boolean;
+  setProjectInfo: (path: string, name: string) => void;
+  refreshProject: () => void;
+  setProjectBusy: (busy: boolean) => void;
+
   // --- Open module ---
   openModule: OpenModuleInfo | null;
   setOpenModule: (mod: OpenModuleInfo | null) => void;
@@ -100,6 +108,14 @@ export const useForgeStore = create<ForgeStore>((set) => ({
 
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+
+  projectPath: null,
+  projectName: "",
+  projectRevision: 0,
+  projectBusy: false,
+  setProjectInfo: (projectPath, projectName) => set({ projectPath, projectName }),
+  refreshProject: () => set(state => ({ projectRevision: state.projectRevision + 1 })),
+  setProjectBusy: (projectBusy) => set({ projectBusy }),
 
   openModule: null,
   setOpenModule: (openModule) =>

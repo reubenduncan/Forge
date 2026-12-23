@@ -1,57 +1,34 @@
-import React, { useEffect, useState } from "react";
-import { addSceneObject, placementChoices, type PlacementType } from "@/apps/forge/scene/sceneEditing";
+import React, { useState } from "react";
+import { Camera, FolderOpen } from "lucide-react";
+import { addSceneObject } from "@/apps/forge/scene/sceneEditing";
+import { placeProjectResource } from "@/apps/forge/scene/sceneAssetDrop";
+import { ResourcePicker, placeableExtensions } from "@/apps/forge/components/Project/ResourcePicker";
 import { Button } from "@/apps/forge/ui/button";
+import { useForgeStore } from "@/apps/forge/store/forgeStore";
 
-export function ScenePlacement({ roomsOnly = false, onAdded }: { roomsOnly?: boolean; onAdded?: () => void } = {}) {
-  const [type, setType] = useState<PlacementType>(roomsOnly ? "room" : "creature");
-  const [resref, setResref] = useState("");
-  const [busy, setBusy] = useState(false);
+export function ScenePlacement({ compact = false }: { compact?: boolean } = {}) {
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
-  const [choices, setChoices] = useState<string[]>([]);
-  useEffect(() => {
-    let current = true;
-    setChoices([]);
-    placementChoices(type).then(names => { if (current) setChoices(names); })
-      .catch(reason => { if (current) setError(String(reason)); });
-    return () => { current = false; };
-  }, [type]);
-  return <form className="grid gap-2 p-3 text-xs" onSubmit={async event => {
-    event.preventDefault();
-    setError("");
-    setBusy(true);
-    try {
-      await addSceneObject(type, resref);
-      setResref("");
-      onAdded?.();
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setBusy(false);
-    }
-  }}>
-    {!roomsOnly && <select aria-label="Object type" className="rounded border border-border bg-background p-1"
-      value={type} disabled={busy} onChange={event => {
-        setType(event.currentTarget.value as PlacementType);
-        setResref("");
-        setError("");
-      }}>
-      <option value="creature">Character</option>
-      <option value="placeable">Placeable</option>
-      <option value="door">Door</option>
-      <option value="waypoint">Waypoint</option>
-      <option value="sound">Sound</option>
-      <option value="trigger">Trigger</option>
-      <option value="encounter">Encounter</option>
-      <option value="store">Store</option>
-      <option value="room">Room</option>
-    </select>}
-    <input aria-label="Resource name" className="rounded border border-border bg-background p-1"
-      list="forge-placement-resources" placeholder="Resource name" maxLength={16}
-      value={resref} disabled={busy} onChange={event => setResref(event.currentTarget.value)} />
-    <datalist id="forge-placement-resources">
-      {choices.map(name => <option key={name} value={name} />)}
-    </datalist>
-    <Button size="sm" disabled={busy || !resref.trim()}>{busy ? "Loading…" : "Add to Scene"}</Button>
-    {error && <div role="alert" className="text-destructive">{error}</div>}
-  </form>;
+  const [busy, setBusy] = useState(false);
+  const disabled = useForgeStore(state => state.projectBusy || state.playMode || !state.moduleData);
+  return <>
+    <div className={compact ? "flex items-center gap-1" : "flex flex-wrap gap-2 p-3"}>
+      <Button type="button" variant={compact ? "ghost" : "outline"} size="sm"
+        className={compact ? "h-6 gap-1 px-2 [&_svg]:size-3" : ""}
+        disabled={disabled || busy} onClick={() => setOpen(true)}>
+        <FolderOpen /> {compact ? "Place" : "Place Resource…"}
+      </Button>
+      <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"}
+        title="Add Camera" aria-label="Add Camera" disabled={disabled || busy}
+        onClick={async () => {
+          setBusy(true); setError("");
+          try { await addSceneObject("camera"); }
+          catch (reason) { setError(String(reason)); }
+          finally { setBusy(false); }
+        }}><Camera /> {!compact && "Add Camera"}</Button>
+    </div>
+    <ResourcePicker open={open} onOpenChange={setOpen} title="Place Resource in Scene" extensions={placeableExtensions} placement
+      onSelect={resource => placeProjectResource(resource)} />
+    {error && <p role="alert" className="p-2 text-xs text-destructive">{error}</p>}
+  </>;
 }

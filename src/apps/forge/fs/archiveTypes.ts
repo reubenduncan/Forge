@@ -26,7 +26,7 @@ export interface ArchiveEntry {
 
 export interface ArchiveReader {
   /** Lists all resources inside an archive. */
-  listContents(archivePath: string, archiveType: ArchiveType): Promise<ArchiveEntry[]>;
+  listContents(archivePath: string, archiveType: ArchiveType, refresh?: boolean): Promise<ArchiveEntry[]>;
 
   /** Reads a single resource's raw buffer from the archive. */
   readResource(entry: ArchiveEntry): Promise<Uint8Array>;

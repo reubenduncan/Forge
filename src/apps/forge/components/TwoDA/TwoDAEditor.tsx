@@ -1,3 +1,7 @@
+import { ProjectSession } from "@/apps/forge/project/projectData";
+import { saveGlobalAsset } from "@/apps/forge/project/projectWorkflow";
+import { updateModuleResource } from "@/apps/forge/module/moduleAssets";
+import { ResourceTypes } from "@/resource/ResourceTypes";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, renderTextEditor, type Column, type RowsChangeData } from "react-data-grid";
 import "react-data-grid/lib/styles.css";
@@ -90,8 +94,18 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
     return table.rows.filter(row => table.columns.some(column => String(row[column]).toLowerCase().includes(search)));
   }, [table, query]);
 
+  const updateModuleTable = (document: TableDocument) => {
+    if (!source?.id.startsWith("module-asset:")) return;
+    const table = new TwoDAObject();
+    table.columns = document.columns;
+    table.rows = document.rows;
+    updateModuleResource(source.name.replace(/\.2da$/i, "").toLowerCase(), ResourceTypes["2da"], table.toExportBuffer());
+  };
+
   const update = (next: GridRow[]) => {
     const document = { ...table, rows: next, dirty: true };
+    try { updateModuleTable(document); }
+    catch (reason) { setError(String(reason)); return; }
     documents.current.set(source.id, document);
     setTable(document);
     setError("");
@@ -143,6 +157,7 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
           read: async () => parsed.toExportBuffer(),
         });
       } else {
+        updateModuleTable(document);
         documents.current.set(source.id, document);
         setTable(document);
         setSelectedRow(undefined);
@@ -166,6 +181,16 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
       result.rows = table.rows;
       const bytes = format === "csv" ? new TextEncoder().encode(result.toCSV()) : result.toExportBuffer();
       if (!bytes.length) throw new Error("The table could not be encoded as a binary 2DA.");
+      if (format === "2da" && ProjectSession.current) {
+        const resref = source.name.replace(/\.2da$/i, "").toLowerCase();
+        if (source.id.startsWith("module-asset:")) updateModuleResource(resref, ResourceTypes["2da"], bytes);
+        else await saveGlobalAsset(resref, ResourceTypes["2da"], bytes);
+        const saved = { ...table, dirty: false };
+        documents.current.set(source.id, saved);
+        setTable(current => current === table ? saved : current);
+        setStatus("Table saved to project.");
+        return;
+      }
       const directory = await ForgeFileSystem.showOpenDirectoryDialog({ title: format === "csv" ? "Export CSV" : "Save 2DA File" });
       if (!directory?.path && !directory?.handle) return;
       const target: ExportTarget = directory.handle
@@ -205,7 +230,7 @@ export function TwoDAEditor({ source, open }: { source?: TwoDASource; open: (fil
       }} />
       {table && <>
         <span className="font-semibold">{source.name}{table.dirty ? " *" : ""}</span>
-        <Button size="sm" variant="outline" disabled={saving} onClick={() => void save("2da")}>Save 2DA As…</Button>
+        <Button size="sm" variant="outline" disabled={saving} onClick={() => void save("2da")}>{ProjectSession.current ? "Save 2DA" : "Save 2DA As…"}</Button>
         <Button size="sm" variant="outline" disabled={saving} onClick={() => void save("csv")}>Export CSV…</Button>
         <Button size="sm" variant="outline" disabled={saving} onClick={() => addRow()}>Add Row</Button>
         <Button size="sm" variant="outline" disabled={!selected || saving} onClick={() => addRow(selected)}>Duplicate Row</Button>

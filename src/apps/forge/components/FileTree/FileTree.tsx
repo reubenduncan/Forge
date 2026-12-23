@@ -1,6 +1,6 @@
+import { importProjectModule } from "@/apps/forge/project/projectWorkflow";
 import { canPlaceAsset, dragSceneAsset } from "@/apps/forge/scene/sceneAssetDrop";
-import { ModuleSession } from "@/apps/forge/module/ModuleSession";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -24,31 +24,21 @@ const ROW = "flex items-center gap-1 h-6 px-1 text-xs cursor-pointer select-none
 interface NodeProps {
   entry: FsEntry;
   depth: number;
+  refresh?: number;
 }
 
 const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
   const selection = useForgeStore((s) => s.selection);
   const setSelection = useForgeStore((s) => s.setSelection);
-  const setOpenModule = useForgeStore((s) => s.setOpenModule);
 
   const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
   const selected = selection?.id === entry.path;
 
   const onClick = () => {
     if (isModule) {
-      const active = useForgeStore.getState().openModule;
-      if (active?.path === entry.path) {
-        setSelection({ kind: "module", id: entry.path, label: active.name });
-        return;
-      }
-      if (ModuleSession.current?.dirty && !window.confirm("Open another module and discard unsaved scene edits?")) return;
       const name = entry.name.replace(/\.[^.]+$/, "");
-      setOpenModule({
-        path: entry.path,
-        name,
-        container: entry.ext === "rim" ? "rim" : "mod",
-      });
-      setSelection({ kind: "module", id: entry.path, label: name });
+      void importProjectModule({ path: entry.path, name, container: entry.ext === "rim" ? "rim" : "mod" })
+        .catch(error => window.alert(error instanceof Error ? error.message : String(error)));
     } else {
       setSelection({
         kind: mapExtToSelectionKind(entry.ext),
@@ -79,34 +69,34 @@ const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
   );
 };
 
-const DirRow: React.FC<NodeProps> = ({ entry, depth }) => {
+const DirRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
   const [open, setOpen] = useState(false);
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const toggle = useCallback(async () => {
-    const next = !open;
-    setOpen(next);
-    if (next && !listing && !loading) {
-      setLoading(true);
-      try {
-        const result = await getFileSystemProvider().listDir(entry.path);
-        setListing(result);
-      } catch (e) {
-        console.error("FileTree: failed to list", entry.path, e);
-        setListing({ dirs: [], files: [] });
-      } finally {
-        setLoading(false);
-      }
-    }
-  }, [open, listing, loading, entry.path]);
+  useEffect(() => {
+    if (!open) { setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true);
+    getFileSystemProvider().listDir(entry.path).then(result => {
+      if (!cancelled) setListing(result);
+    }).catch(error => {
+      if (cancelled) return;
+      console.error("FileTree: failed to list", entry.path, error);
+      setListing({ dirs: [], files: [] });
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [open, entry.path, refresh]);
+
 
   return (
     <>
       <div
         className={cn(ROW)}
         style={{ paddingLeft: depth * 12 + 8 }}
-        onClick={toggle}
+        onClick={() => setOpen(value => !value)}
         title={entry.path}
       >
         {open ? (
@@ -125,11 +115,11 @@ const DirRow: React.FC<NodeProps> = ({ entry, depth }) => {
       {open && listing && (
         <>
           {listing.dirs.map((d) => (
-            <DirRow key={d.path} entry={d} depth={depth + 1} />
+            <DirRow key={d.path} entry={d} depth={depth + 1} refresh={refresh} />
           ))}
           {listing.files.map((f) =>
             isArchiveContainer(f.ext) ? (
-              <ArchiveRow key={f.path} entry={f} depth={depth + 1} />
+              <ArchiveRow key={f.path} entry={f} depth={depth + 1} refresh={refresh} />
             ) : (
               <FileRow key={f.path} entry={f} depth={depth + 1} />
             )
@@ -140,34 +130,36 @@ const DirRow: React.FC<NodeProps> = ({ entry, depth }) => {
   );
 };
 
-const ArchiveRow: React.FC<NodeProps> = ({ entry, depth }) => {
+const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<ArchiveEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
   const selection = useForgeStore((s) => s.selection);
   const setSelection = useForgeStore((s) => s.setSelection);
-  const setOpenModule = useForgeStore((s) => s.setOpenModule);
 
   const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
   const ext = entry.ext.toLowerCase();
   const archiveType = ext === "bif" ? "bif" : ext === "erf" ? "erf" : ext === "mod" ? "mod" : "rim";
 
-  const toggle = useCallback(async () => {
-    const next = !open;
-    setOpen(next);
-    if (next && !entries && !loading) {
-      setLoading(true);
-      try {
-        const result = await getArchiveProvider().listContents(entry.path, archiveType);
-        setEntries(result);
-      } catch (e) {
-        console.error("FileTree: failed to list archive", entry.path, e);
-        setEntries([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-  }, [open, entries, loading, entry.path, archiveType]);
+  const toggle = () => setOpen(value => !value);
+
+  useEffect(() => {
+    if (!open) { setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true);
+    getArchiveProvider().listContents(entry.path, archiveType, true).then(result => {
+      if (cancelled) return;
+      setEntries(result);
+    }).catch(error => {
+      if (cancelled) return;
+      console.error("FileTree: failed to list archive", entry.path, error);
+      setEntries([]);
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [open, entry.path, archiveType, refresh]);
+
 
   const handleChevronClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -176,19 +168,9 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth }) => {
 
   const handleRowClick = () => {
     if (isModule) {
-      const active = useForgeStore.getState().openModule;
-      if (active?.path === entry.path) {
-        setSelection({ kind: "module", id: entry.path, label: active.name });
-        return;
-      }
-      if (ModuleSession.current?.dirty && !window.confirm("Open another module and discard unsaved scene edits?")) return;
       const name = entry.name.replace(/\.[^.]+$/, "");
-      setOpenModule({
-        path: entry.path,
-        name,
-        container: entry.ext === "rim" ? "rim" : "mod",
-      });
-      setSelection({ kind: "module", id: entry.path, label: name });
+      void importProjectModule({ path: entry.path, name, container: entry.ext === "rim" ? "rim" : "mod" })
+        .catch(error => window.alert(error instanceof Error ? error.message : String(error)));
     } else {
       toggle();
     }
@@ -255,8 +237,7 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth }) => {
 };
 
 /** Lazy game-directory file tree rooted at the configured game folder. */
-export const FileTree: React.FC = () => {
-  const gameDir = useForgeStore((s) => s.gameDir);
+export const FileTree: React.FC<{ refresh: number }> = ({ refresh }) => {
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -280,7 +261,7 @@ export const FileTree: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [gameDir]);
+  }, [refresh]);
 
   if (loading && !listing) {
     return (
@@ -305,11 +286,11 @@ export const FileTree: React.FC = () => {
   return (
     <div className="py-1">
       {listing.dirs.map((d) => (
-        <DirRow key={d.path} entry={d} depth={0} />
+        <DirRow key={d.path} entry={d} depth={0} refresh={refresh} />
       ))}
       {listing.files.map((f) =>
         isArchiveContainer(f.ext) ? (
-          <ArchiveRow key={f.path} entry={f} depth={0} />
+          <ArchiveRow key={f.path} entry={f} depth={0} refresh={refresh} />
         ) : (
           <FileRow key={f.path} entry={f} depth={0} />
         )

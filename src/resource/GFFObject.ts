@@ -258,7 +258,7 @@ export class GFFObject {
         field.setValue(dataView.getUint8(0));
         break;
       case GFFDataType.CHAR: //Char
-        field.setValue(dataView.getUint8(0));
+        field.setValue(String.fromCharCode(dataView.getUint8(0)));
         break;
       case GFFDataType.WORD: //UInt16
         field.setValue(dataView.getUint16(0, true));

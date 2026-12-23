@@ -23,18 +23,18 @@ import { CameraFocusMode } from "@/apps/forge/UI3DRenderer";
  */
 async function injectAreaLayoutAndVis(
   area: any,
-  archive: any,
+  archives: (KotOR.RIMObject | KotOR.ERFObject)[],
   areaResRef: string
 ): Promise<void> {
   const RT = (KotOR as any).ResourceTypes;
 
   const fromArchive = async (resType: number): Promise<Uint8Array | undefined> => {
-    if (!archive) return undefined;
-    try {
-      return await archive.getResourceBufferByResRef(areaResRef, resType);
-    } catch {
-      return undefined;
+    for (const archive of archives) {
+      if (!archive?.hasResource(areaResRef, resType)) continue;
+      const bytes = await archive.getResourceBufferByResRef(areaResRef, resType);
+      if (bytes) return bytes;
     }
+    return undefined;
   };
 
   const fromResourceLoader = async (resType: number): Promise<Uint8Array | undefined> => {
@@ -170,7 +170,7 @@ export async function buildSceneModule(
     // module's own archive. The legacy ForgeArea sourced these from the scrapped
     // ProjectFileSystem; in the Forge-first flow they live in the loaded ERF/RIM.
     if (payload.layout) module.area.layout = payload.layout;
-    else await injectAreaLayoutAndVis(module.area, payload?.archive, session.data.areResref || areaResRef);
+    else await injectAreaLayoutAndVis(module.area, module.archives, session.data.areResref || areaResRef);
 
     // Link to the renderer and load the area geometry/objects into the scene.
     module.setContext(controller.ui3DRenderer);

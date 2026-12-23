@@ -2,9 +2,10 @@ import * as KotOR from "@/KotOR";
 import type { ArchiveReader, ArchiveEntry, ArchiveType } from "@/apps/forge/fs/archiveTypes";
 
 export class RealArchiveReader implements ArchiveReader {
-  private archiveCache = new Map<string, KotOR.BIFObject | KotOR.ERFObject | KotOR.RIMObject>();
+  private archiveCache = new Map<string, Promise<KotOR.BIFObject | KotOR.ERFObject | KotOR.RIMObject>>();
 
-  async listContents(archivePath: string, archiveType: ArchiveType): Promise<ArchiveEntry[]> {
+  async listContents(archivePath: string, archiveType: ArchiveType, refresh = false): Promise<ArchiveEntry[]> {
+    if (refresh) this.archiveCache.delete(archivePath);
     switch (archiveType) {
       case "bif":
         return this.listBif(archivePath);
@@ -17,35 +18,28 @@ export class RealArchiveReader implements ArchiveReader {
   }
 
   async readResource(entry: ArchiveEntry): Promise<Uint8Array> {
-    const archive = this.archiveCache.get(entry.archivePath);
+    const archive = await this.archiveCache.get(entry.archivePath);
     if (!archive) return new Uint8Array(0);
 
-    if (archive instanceof KotOR.BIFObject) {
-      const res = (archive.resources ?? []).find(
-        (r: any) => r.Id === entry.resId && r.resType === entry.resType
-      );
-      if (!res) return new Uint8Array(0);
-      return archive.getResourceBuffer(res);
-    }
+    const resource = archive instanceof KotOR.BIFObject
+      ? archive.resources.find(res => res.Id === entry.resId && res.resType === entry.resType)
+      : archive.getResourceInfo(entry.resRef, entry.resType);
+    if (!resource?.size) return new Uint8Array(0);
 
-    if (archive instanceof KotOR.ERFObject) {
-      const res = archive.resources[entry.resId];
-      return archive.getResourceBuffer(res);
+    // Reads own their file handle so refreshing the archive cannot close an
+    // in-flight read or leave a handle attached to an evicted archive.
+    const fd = await KotOR.GameFileSystem.open(entry.archivePath, "r");
+    try {
+      const buffer = new Uint8Array(resource.size);
+      await KotOR.GameFileSystem.read(fd, buffer, 0, buffer.length, resource.offset);
+      return buffer;
+    } finally {
+      await KotOR.GameFileSystem.close(fd);
     }
-
-    if (archive instanceof KotOR.RIMObject) {
-      const res = (archive.resources ?? []).find(
-        (r: any) => r.resRef === entry.resRef && r.resType === entry.resType
-      );
-      if (!res) return new Uint8Array(0);
-      return archive.getResourceBuffer(res);
-    }
-
-    return new Uint8Array(0);
   }
 
   private async listBif(archivePath: string): Promise<ArchiveEntry[]> {
-    const bif = await this.getOrLoadBif(archivePath);
+    const bif = await this.getOrLoad(archivePath, KotOR.BIFObject);
     const key = KotOR.KEYManager.Key;
     return (bif.resources ?? []).map((res: any) => {
       const keyEntry = key?.getFileKeyByRes?.(res);
@@ -68,7 +62,7 @@ export class RealArchiveReader implements ArchiveReader {
   }
 
   private async listErf(archivePath: string): Promise<ArchiveEntry[]> {
-    const erf = await this.getOrLoadErf(archivePath);
+    const erf = await this.getOrLoad(archivePath, KotOR.ERFObject);
     return (erf.keyList ?? []).map((key: any, i: number) => {
       const resRef = (key.resRef ?? "").replace(/\0.*$/, "").trim().toLowerCase();
       const ext = (KotOR.ResourceTypes as any).getKeyByValue?.(key.resType) || "res";
@@ -90,7 +84,7 @@ export class RealArchiveReader implements ArchiveReader {
   }
 
   private async listRim(archivePath: string): Promise<ArchiveEntry[]> {
-    const rim = await this.getOrLoadRim(archivePath);
+    const rim = await this.getOrLoad(archivePath, KotOR.RIMObject);
     return (rim.resources ?? []).map((res: any) => {
       const resRef = (res.resRef ?? "").replace(/\0.*$/, "").trim().toLowerCase();
       const ext = (KotOR.ResourceTypes as any).getKeyByValue?.(res.resType) || "res";
@@ -110,36 +104,17 @@ export class RealArchiveReader implements ArchiveReader {
     });
   }
 
-  private async getOrLoadBif(path: string): Promise<KotOR.BIFObject> {
-    let archive = this.archiveCache.get(path);
-    if (!archive) {
-      const bif = new KotOR.BIFObject(path);
-      await bif.load();
-      this.archiveCache.set(path, bif);
-      archive = bif;
-    }
-    return archive as KotOR.BIFObject;
-  }
-
-  private async getOrLoadErf(path: string): Promise<KotOR.ERFObject> {
-    let archive = this.archiveCache.get(path);
-    if (!archive) {
-      const erf = new KotOR.ERFObject(path);
-      await erf.load();
-      this.archiveCache.set(path, erf);
-      archive = erf;
-    }
-    return archive as KotOR.ERFObject;
-  }
-
-  private async getOrLoadRim(path: string): Promise<KotOR.RIMObject> {
-    let archive = this.archiveCache.get(path);
-    if (!archive) {
-      const rim = new KotOR.RIMObject(path);
-      await rim.load();
-      this.archiveCache.set(path, rim);
-      archive = rim;
-    }
-    return archive as KotOR.RIMObject;
+  private getOrLoad<T extends KotOR.BIFObject | KotOR.ERFObject | KotOR.RIMObject>(
+    path: string, Archive: new (path: string) => T,
+  ): Promise<T> {
+    const cached = this.archiveCache.get(path);
+    if (cached) return cached as Promise<T>;
+    const archive = new Archive(path);
+    const request = archive.load().then(() => archive).catch(error => {
+      if (this.archiveCache.get(path) === request) this.archiveCache.delete(path);
+      throw error;
+    });
+    this.archiveCache.set(path, request);
+    return request;
   }
 }

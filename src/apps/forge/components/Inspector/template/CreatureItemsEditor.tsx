@@ -1,3 +1,4 @@
+import { ResRefPickerButton } from "@/apps/forge/components/Project/ResourcePicker";
 import React, { useEffect, useId, useState } from "react";
 import * as KotOR from "@/KotOR";
 import { CacheScope } from "@/enums/resource/CacheScope";
@@ -156,6 +157,7 @@ export function CreatureItemsEditor({ root, name, onEdited }: {
         aria-label={equipment ? "Equipment item resref" : "Inventory item resref"} placeholder="Item resource name"
         spellCheck={false} disabled={busy} onChange={event => { setValue(event.currentTarget.value); setError(""); }}
         onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void addItem(); } }} />
+      <ResRefPickerButton field="Item" value={value} extensions={["uti"]} onSelect={setValue} disabled={busy} />
       <datalist id={suggestionsId}>
         {choices.filter(item => item.includes(resref)).slice(0, 60).map(item => <option key={item} value={item} />)}
       </datalist>

@@ -1,6 +1,9 @@
+import { ResRefPickerButton } from "@/apps/forge/components/Project/ResourcePicker";
+import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
+import * as KotOR from "@/KotOR";
 import React, { useEffect, useState } from "react";
 import type { ForgeGameObject } from "@/apps/forge/module-editor/ForgeGameObject";
-import { renameSceneResource, sceneResourceField } from "@/apps/forge/scene/sceneResourceRename";
+import { renameSceneResource, sceneResourceField, assignSceneTemplate } from "@/apps/forge/scene/sceneResourceRename";
 import { Button } from "@/apps/forge/ui/button";
 
 export function SceneResourceReference({ object, autoFocus, onRenamed }: {
@@ -37,6 +40,9 @@ export function SceneResourceReference({ object, autoFocus, onRenamed }: {
         <input id={inputId} autoFocus={autoFocus} value={name} maxLength={16} spellCheck={false}
           className="min-w-0 flex-1 rounded border border-border bg-background px-1 font-mono"
           onChange={event => setName(event.currentTarget.value)} disabled={busy} />
+        {!(object instanceof ForgeRoom) && <ResRefPickerButton field="Template" value={current}
+          extensions={[KotOR.ResourceTypes.getKeyByValue(object.templateResType)]} disabled={busy}
+          onSelect={async resref => { await assignSceneTemplate(object, resref); setName(resref); onRenamed?.(); }} />}
         <Button size="sm" variant="outline" disabled={busy || name.trim().toLowerCase() === current.toLowerCase()}>
           Rename
         </Button>

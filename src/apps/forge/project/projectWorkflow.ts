@@ -1,0 +1,425 @@
+import { buildProjectFiles } from "./projectBuild";
+import * as KotOR from "@/KotOR";
+import { CacheScope } from "@/enums/resource/CacheScope";
+import { ForgeFileSystem } from "@/apps/forge/ForgeFileSystem";
+import { useForgeStore, type OpenModuleInfo } from "@/apps/forge/store/forgeStore";
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
+import { createSceneSession } from "@/apps/forge/module/newScene";
+import { collectResources, resourceKey, type ModuleResource } from "@/apps/forge/module/moduleExport";
+import { readSceneFolder, isMainResource } from "@/apps/forge/module/sceneFolder";
+import { ProjectSession, PROJECT_FILE, type ProjectSettings, type BuildFormat, type ProjectAsset, listProjectModules, readProjectModule, readModuleDocument, writeProjectModule, readAsset, writeAsset, validResref, assetIdentity, refreshResourceIndex, findResourceFile, defaultResourceDirectory } from "./projectData";
+import { listProjectDirectory, readJson, writeJson, removeProjectFile, writeProjectFile } from "./projectDisk";
+
+const pendingGlobalWrites = new WeakMap<ProjectSession, Promise<void>>();
+
+async function busy<T>(action: () => Promise<T>) {
+  const store = useForgeStore.getState();
+  if (store.projectBusy || store.playMode) throw new Error("Wait for the current operation to finish.");
+  store.setProjectBusy(true);
+  try {
+    if (ProjectSession.current) await pendingGlobalWrites.get(ProjectSession.current);
+    return await action();
+  }
+  finally { useForgeStore.getState().setProjectBusy(false); }
+}
+
+function requireProject() {
+  const project = ProjectSession.current;
+  if (!project) throw new Error("Open a project first.");
+  return project;
+}
+
+function refreshProject() {
+  useForgeStore.getState().refreshProject();
+}
+
+async function saveActiveModule(format?: BuildFormat) {
+  const project = requireProject();
+  await syncProjectSettings(project);
+  const session = ModuleSession.current;
+  if (!session?.payload.projectModule) throw new Error("Wait for the project module to load.");
+  const revision = session.revision;
+  const name = session.data.name;
+  const document = await readModuleDocument(project, name);
+  if (!session.dirty) {
+    if (format) await writeJson(project.target, `modules/${name}.json`, { ...document, format });
+    refreshProject();
+    return;
+  }
+  const loaded = session.payload.projectDocument;
+  if (loaded && JSON.stringify({ ...loaded, format: document.format }) !== JSON.stringify(document)) {
+    throw new Error(`The module JSON for ${name} changed on disk. Reopen the module before saving scene edits.`);
+  }
+  const resources = await collectResources(session);
+  const baseline = new Map<string, ModuleResource>(
+    (session.payload.projectResources ?? []).map((resource: ModuleResource) => [resourceKey(resource.resref, resource.type), resource])
+  );
+  const RT = KotOR.ResourceTypes;
+  const changed = resources.filter(resource => {
+    if ([RT.ifo, RT.are, RT.git, RT.lyt].includes(resource.type)) return true;
+    const before = baseline.get(resourceKey(resource.resref, resource.type))?.buffer;
+    return !before || before.length !== resource.buffer.length || before.some((byte, i) => byte !== resource.buffer[i]);
+  });
+  session.payload.projectDocument = await writeProjectModule(project, name, changed, format ?? document.format, new Set(session.retiredResources));
+  session.payload.projectResources = resources;
+  session.savedRevision = revision;
+  refreshProject();
+}
+
+async function syncProjectSettings(project: ProjectSession) {
+  const settings = await readJson<ProjectSettings>(project.target, PROJECT_FILE);
+  const state = useForgeStore.getState();
+  if (settings.version !== 1 || settings.game !== state.gameKey || typeof settings.name !== "string") {
+    throw new Error("The project settings file contains an unsupported format or game.");
+  }
+  project.settings = settings;
+  if (ProjectSession.current === project && state.projectName !== settings.name) {
+    state.setProjectInfo(state.projectPath, settings.name);
+  }
+}
+
+async function selectModule(name: string) {
+  const project = requireProject();
+  const state = useForgeStore.getState();
+  await syncProjectSettings(project);
+  project.settings.lastModule = name;
+  await writeJson(project.target, PROJECT_FILE, project.settings);
+  state.setOpenModule({ name, path: `modules/${name}.json`, container: "project" });
+  state.setSelection({ kind: "module", id: `module:${name}`, label: name });
+}
+
+async function createModuleFile(project: ProjectSession, name: string) {
+  const session = createSceneSession(name);
+  const RT = KotOR.ResourceTypes;
+  const resources: ModuleResource[] = [
+    { resref: "module", type: RT.ifo, buffer: session.payload.ifo.getExportBuffer(), part: "main" },
+    { resref: name, type: RT.are, buffer: session.payload.are.getExportBuffer(), part: "main" },
+    { resref: name, type: RT.git, buffer: session.payload.git.getExportBuffer(), part: "main" },
+    { resref: name, type: RT.lyt, buffer: session.payload.layout.export(), part: "main" },
+    { resref: name, type: RT.pth, buffer: session.payload.pth.getExportBuffer(), part: "main" },
+  ];
+  await writeProjectModule(project, name, resources, "mod");
+}
+
+async function loadGlobalAssets(project: ProjectSession) {
+  await refreshResourceIndex(project);
+  const assets = new Map<string, ProjectAsset>();
+  for (const entry of project.resourceFiles.values()) {
+    if (entry.module) continue;
+    const resource = await readAsset(project.target, entry.file);
+    assets.set(resourceKey(resource.resref, resource.type), { ...resource, file: entry.file });
+  }
+  project.globalAssets = assets;
+}
+
+export async function refreshProjectAssets() {
+  return busy(async () => {
+    const project = requireProject();
+    await pendingGlobalWrites.get(project);
+    await syncProjectSettings(project);
+    await loadGlobalAssets(project);
+    const cache = KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT];
+    cache.forEach(resources => resources.clear());
+    for (const asset of project.globalAssets.values()) cache.get(asset.type)?.set(asset.resref, asset.buffer);
+    KotOR.MDLLoader.loader.reset();
+    refreshProject();
+  });
+}
+
+export async function chooseProject() {
+  // Request the directory before any awaits so browser user activation survives.
+  const directory = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Open or Create Forge Project" });
+  if (!directory?.path && !directory?.handle) return;
+  return busy(async () => {
+    if (ProjectSession.current) await pendingGlobalWrites.get(ProjectSession.current);
+    if (ProjectSession.current && ModuleSession.current?.dirty) await saveActiveModule();
+    const target = directory.handle
+      ? { type: "browser" as const, handle: directory.handle as FileSystemDirectoryHandle }
+      : { type: "electron" as const, path: directory.path };
+    const existing = (await listProjectDirectory(target)).some(entry => entry.name === PROJECT_FILE && !entry.directory);
+    const game = useForgeStore.getState().gameKey;
+    const name = directory.handle?.name ?? directory.path.split(/[\\/]/).filter(Boolean).pop() ?? "Forge Project";
+    const settings: ProjectSettings = existing
+      ? await readJson(target, PROJECT_FILE)
+      : { version: 1, name, game };
+    if (settings.version !== 1 || settings.game !== game || typeof settings.name !== "string") {
+      throw new Error("This project uses a different game or an unsupported project format.");
+    }
+    const project = new ProjectSession(target, settings);
+    await loadGlobalAssets(project);
+    let modules = await listProjectModules(project);
+    if (!modules.length) {
+      await createModuleFile(project, "untitled");
+      modules = ["untitled"];
+    }
+    const selected = modules.includes(settings.lastModule) ? settings.lastModule : modules[0];
+    await readProjectModule(project, selected);
+    settings.lastModule = selected;
+    await writeJson(target, PROJECT_FILE, settings);
+    ProjectSession.current = project;
+    const cache = KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT];
+    cache.forEach(resources => resources.clear());
+    for (const asset of project.globalAssets.values()) cache.get(asset.type)?.set(asset.resref, asset.buffer);
+    KotOR.MDLLoader.loader.reset();
+    ModuleSession.clear();
+    useForgeStore.getState().setProjectInfo(directory.path ?? name, settings.name);
+    await selectModule(selected);
+    refreshProject();
+  });
+}
+
+export async function saveProjectScene(format?: BuildFormat) {
+  return busy(() => saveActiveModule(format));
+}
+
+export async function buildProject(format?: BuildFormat, all = false) {
+  return busy(async () => {
+    const project = requireProject();
+    await syncProjectSettings(project);
+    if (!all && !ModuleSession.current?.payload.projectModule) throw new Error("Wait for the project module to load.");
+    if (ModuleSession.current?.dirty) await saveActiveModule(format);
+    else if (format) {
+      const name = ModuleSession.current.data.name;
+      const document = await readModuleDocument(project, name);
+      await writeJson(project.target, `modules/${name}.json`, { ...document, format });
+    }
+    await pendingGlobalWrites.get(project);
+    await loadGlobalAssets(project);
+    try {
+      return await buildProjectFiles(project, all ? undefined : ModuleSession.current?.data.name);
+    } finally {
+      refreshProject();
+    }
+  });
+}
+
+export async function openProjectModule(name: string) {
+  return busy(async () => {
+    if (useForgeStore.getState().openModule?.path === `modules/${name}.json`) return;
+    if (ModuleSession.current?.dirty) await saveActiveModule();
+    await syncProjectSettings(requireProject());
+    await loadGlobalAssets(requireProject());
+    const cache = KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT];
+    cache.forEach(resources => resources.clear());
+    for (const asset of requireProject().globalAssets.values()) cache.get(asset.type)?.set(asset.resref, asset.buffer);
+    KotOR.MDLLoader.loader.reset();
+    await selectModule(name);
+  });
+}
+
+export async function newProjectModule(name: string) {
+  name = name.trim().toLowerCase();
+  return busy(async () => {
+    const project = requireProject();
+    if (!validResref(name)) throw new Error("Use 1–16 letters, numbers or underscores for the module ResRef.");
+    if ((await listProjectModules(project)).includes(name)) throw new Error("A module already uses that name.");
+    if (ModuleSession.current?.dirty) await saveActiveModule();
+    await createModuleFile(project, name);
+    await selectModule(name);
+    refreshProject();
+  });
+}
+
+export async function importProjectModule(info: OpenModuleInfo) {
+  return busy(async () => {
+    const project = requireProject();
+    if (ModuleSession.current?.dirty) await saveActiveModule();
+    const RT = KotOR.ResourceTypes;
+    const folder = info.container === "folder" ? await readSceneFolder(info.path, info.directoryHandle) : undefined;
+    const name = (folder?.name && validResref(folder.name) ? folder.name : folder?.area ?? info.name).toLowerCase();
+    if (!validResref(name)) throw new Error("Invalid imported module ResRef.");
+    if ((await listProjectModules(project)).includes(name)) {
+      await selectModule(name);
+      return;
+    }
+
+    const archives: (KotOR.RIMObject | KotOR.ERFObject)[] = folder?.archives ?? [];
+    let dialogueArchive = folder?.dialogueArchive;
+    if (!folder) {
+      const bytes = await KotOR.GameFileSystem.readFile(info.path);
+      archives.push(await (info.container === "rim" ? new KotOR.RIMObject(bytes) : new KotOR.ERFObject(bytes)).load());
+      const companion = await KotOR.GameFileSystem.readFile(info.path.replace(/\.(mod|rim)$/i, "_s.rim")).catch((): undefined => undefined);
+      if (companion?.length) archives.push(await new KotOR.RIMObject(companion).load());
+      const dialogue = await KotOR.GameFileSystem.readFile(info.path.replace(/\.(mod|rim)$/i, "_dlg.erf")).catch((): undefined => undefined);
+      if (dialogue?.length) {
+        dialogueArchive = await new KotOR.ERFObject(dialogue).load();
+        archives.push(dialogueArchive);
+      }
+    }
+    const resources = new Map<string, ModuleResource>();
+    for (const [index, archive] of archives.entries()) {
+      const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
+      for (const entry of entries) {
+        const resref = entry.resRef.toLowerCase();
+        const type = entry.resType;
+        const key = resourceKey(resref, type);
+        if (resources.has(key)) continue;
+        const part = archive === dialogueArchive ? "dialogue" : archive instanceof KotOR.RIMObject
+          ? (index === 0 ? "main" : "companion") : isMainResource(type) ? "main" : "companion";
+        resources.set(key, { resref, type, part, buffer: await archive.getResourceBufferByResRef(resref, type) });
+      }
+    }
+    const ifo = resources.get(resourceKey("module", RT.ifo));
+    const area = ifo && String(new KotOR.GFFObject(ifo.buffer).RootNode.getFieldByLabel("Mod_Entry_Area")?.getValue() ?? "").toLowerCase();
+    if (area) {
+      for (const type of [RT.lyt, RT.vis]) {
+        const key = resourceKey(area, type);
+        if (resources.has(key)) continue;
+        const buffer = await KotOR.ResourceLoader.loadResource(type, area).catch((): undefined => undefined);
+        if (buffer?.length) resources.set(key, { resref: area, type, buffer, part: "main" });
+      }
+    }
+    await writeProjectModule(project, name, [...resources.values()], info.container === "rim" ? "rim" : "mod");
+    await selectModule(name);
+    refreshProject();
+  });
+}
+
+export async function saveGlobalAsset(resref: string, type: number, buffer: Uint8Array) {
+  const project = requireProject();
+  if (!validResref(resref)) throw new Error("Invalid global asset ResRef.");
+  resref = resref.toLowerCase();
+  const key = resourceKey(resref, type);
+  const previous = pendingGlobalWrites.get(project);
+  const write = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
+    await syncProjectSettings(project);
+    await refreshResourceIndex(project);
+    const old = findResourceFile(project, resref, type);
+    const asset: ModuleResource = { resref, type, buffer, part: "companion" };
+    const directory = old ? old.file.split("/").slice(0, -1).join("/") : defaultResourceDirectory(project, type);
+    const file = await writeAsset(project.target, directory, asset, old?.file.split("/").pop());
+    if (old && old.file !== file) await removeProjectFile(project.target, old.file);
+    await refreshResourceIndex(project);
+    project.globalAssets.set(key, { ...asset, file });
+    if (ProjectSession.current === project) {
+      KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT].get(type)?.set(resref, buffer);
+      if ([KotOR.ResourceTypes.mdl, KotOR.ResourceTypes.mdx].includes(type)) KotOR.MDLLoader.loader.reset();
+      refreshProject();
+    }
+  });
+  pendingGlobalWrites.set(project, write);
+  await write;
+}
+
+/** Store a reusable asset on disk without instantiating it in the scene. */
+export async function saveProjectAsset(resref: string, type: number, buffer: Uint8Array, module?: string) {
+  if (!module) return saveGlobalAsset(resref, type, buffer);
+  const project = requireProject();
+  if (!validResref(resref)) throw new Error("Invalid asset ResRef.");
+  resref = resref.toLowerCase();
+  const previous = pendingGlobalWrites.get(project);
+  const write = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
+    await syncProjectSettings(project);
+    await refreshResourceIndex(project);
+    if (!project.moduleNames.has(module)) throw new Error("The destination module no longer exists.");
+    const key = resourceKey(resref, type);
+    const old = findResourceFile(project, resref, type, module);
+    const asset: ModuleResource = { resref, type, buffer, part: "companion" };
+    const directory = old ? old.file.split("/").slice(0, -1).join("/") : defaultResourceDirectory(project, type, module);
+    const file = await writeAsset(project.target, directory, asset, old?.file.split("/").pop());
+    if (old && old.file !== file) await removeProjectFile(project.target, old.file);
+    await refreshResourceIndex(project);
+    if (ProjectSession.current === project) {
+      const session = ModuleSession.current;
+      if (session?.data.name === module) {
+        session.importedResources.set(key, asset);
+        session.editedResources.delete(key);
+        session.retiredResources.delete(key);
+        const baseline: ModuleResource[] = session.payload.projectResources ?? [];
+        session.payload.projectResources = [...baseline.filter(resource => resourceKey(resource.resref, resource.type) !== key), asset];
+        KotOR.ResourceLoader.CacheScopes[CacheScope.MODULE].get(type)?.set(resref, buffer);
+        useForgeStore.getState().setModuleData({ ...session.data });
+      }
+      refreshProject();
+    }
+  });
+  pendingGlobalWrites.set(project, write);
+  try { await write; }
+  finally { if (pendingGlobalWrites.get(project) === write) pendingGlobalWrites.delete(project); }
+}
+
+/** Persist inspector text edits in the selected project, in invocation order. */
+export async function saveProjectTextFile(project: ProjectSession, relative: string, buffer: Uint8Array) {
+  const previous = pendingGlobalWrites.get(project);
+  const write = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
+    await writeProjectFile(project.target, relative, buffer);
+    if (relative === PROJECT_FILE && project === ProjectSession.current) {
+      // Raw text is always saved. Keep the active settings usable while a JSON edit is incomplete.
+      try { await syncProjectSettings(project); } catch { /* validated on the next project operation */ }
+      return;
+    }
+    const file = relative.split("/").pop();
+    if (!file || project !== ProjectSession.current) return;
+    let identity: ReturnType<typeof assetIdentity>;
+    try { identity = assetIdentity(file); } catch { return; }
+    const indexed = project.resourceFiles.get(relative);
+    // New module-tree scripts are written using the configured source folder.
+    if (!indexed) await refreshResourceIndex(project);
+    const resource = project.resourceFiles.get(relative);
+    if (!resource) return;
+    const scope = resource.module;
+    const { resref, type, json } = identity;
+    const key = resourceKey(resref, type);
+    if (!scope) {
+      // A raw JSON document can be temporarily incomplete while it is being edited.
+      // Keep the last usable engine resource until the next valid save or refresh.
+      let asset: ModuleResource;
+      try { asset = await readAsset(project.target, relative); }
+      catch (error) { if (json) return; throw error; }
+      project.globalAssets.set(key, { ...asset, file: relative });
+      KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT].get(type)?.set(resref, asset.buffer);
+    } else if (!json) {
+      const session = ModuleSession.current;
+      if (session?.payload.projectModule && session.data.name === scope) {
+        const asset = { resref, type, buffer, part: "companion" as const };
+        session.importedResources.set(key, asset);
+        session.retiredResources.delete(key);
+        const baseline: ModuleResource[] = session.payload.projectResources ?? [];
+        session.payload.projectResources = [...baseline.filter(resource => resourceKey(resource.resref, resource.type) !== key), asset];
+        if (!baseline.some(resource => resourceKey(resource.resref, resource.type) === key)) refreshProject();
+        KotOR.ResourceLoader.CacheScopes[CacheScope.MODULE].get(type)?.set(resref, buffer);
+      }
+    }
+  });
+  pendingGlobalWrites.set(project, write);
+  try { await write; }
+  finally {
+    if (pendingGlobalWrites.get(project) === write) pendingGlobalWrites.delete(project);
+  }
+}
+
+export async function readIndexedProjectAsset(resref: string, type: number, module?: string) {
+  const project = requireProject();
+  await pendingGlobalWrites.get(project);
+  const source = findResourceFile(project, resref, type, module) ?? (module ? findResourceFile(project, resref, type) : undefined);
+  if (!source) throw new Error(`Project resource ${resref} was not found.`);
+  return (await readAsset(project.target, source.file)).buffer;
+}
+
+export function readGlobalAsset(resref: string, type: number) {
+  const asset = requireProject().globalAssets.get(resourceKey(resref, type));
+  if (!asset) throw new Error("The project asset is no longer available.");
+  return asset.buffer;
+}
+
+export async function importGlobalAssets(files: readonly File[], module?: string) {
+  return busy(async () => {
+    const project = requireProject();
+    const prepared = await Promise.all(files.map(async file => {
+      const match = /^([a-z0-9_]{1,16})\.([a-z0-9]+)$/i.exec(file.name);
+      const type = match && KotOR.ResourceTypes[match[2].toLowerCase()];
+      if (!match || typeof type !== "number" || ["ifo", "are", "git", "mod", "rim", "erf", "sav", "bif", "key", "json"].includes(match[2].toLowerCase())) {
+        throw new Error(`Unsupported global asset "${file.name}".`);
+      }
+      return { resref: match[1].toLowerCase(), type, buffer: new Uint8Array(await file.arrayBuffer()) };
+    }));
+    await refreshResourceIndex(project);
+    const seen = new Set([...project.resourceFiles.values()].filter(asset => asset.module === module).map(asset => resourceKey(asset.resref, asset.type)));
+    for (const asset of prepared) {
+      const key = resourceKey(asset.resref, asset.type);
+      if (seen.has(key)) throw new Error(`A resource already uses ${asset.resref}.`);
+      seen.add(key);
+    }
+    for (const asset of prepared) await saveProjectAsset(asset.resref, asset.type, asset.buffer, module);
+  });
+}

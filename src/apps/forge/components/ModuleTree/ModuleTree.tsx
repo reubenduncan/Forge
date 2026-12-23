@@ -1,5 +1,3 @@
-import { DialogueResourceMenu } from "./DialogueResourceMenu";
-import { moduleDialogueSelection, useModuleDialogues } from "@/apps/forge/components/Dialogue/dialogueSource";
 import { SceneObjectMenu } from "@/apps/forge/components/SceneView/SceneObjectMenu";
 import { sceneObject } from "@/apps/forge/scene/sceneEditing";
 import { MODULE_COMPONENT_ICONS } from "@/apps/forge/module/componentIcons";
@@ -10,7 +8,6 @@ import {
   ChevronDown,
   Loader2,
   Layers,
-  MessageSquare,
 } from "lucide-react";
 import { cn } from "@/apps/forge/ui/lib/utils";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
@@ -83,12 +80,6 @@ export const ModuleTree: React.FC = () => {
   const setModuleData = useForgeStore((s) => s.setModuleData);
 
   const data = useForgeStore((s) => s.moduleData);
-  const dialogues = useModuleDialogues();
-  const [dialoguesOpen, setDialoguesOpen] = useState(true);
-  useEffect(() => {
-    if (selection?.id.startsWith("module-dlg:")) setDialoguesOpen(true);
-  }, [selection]);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,7 +114,7 @@ export const ModuleTree: React.FC = () => {
   if (!openModule) {
     return (
       <div className="p-3 text-xs text-muted-foreground">
-        Open a .mod, .rim, or scene folder to load a module.
+        Choose a project module or import a game module.
       </div>
     );
   }
@@ -165,32 +156,6 @@ export const ModuleTree: React.FC = () => {
       </div>
 
       {groups.map(group => <GroupNode key={group.type} group={group} />)}
-      {dialogues.length > 0 && <button
-        type="button"
-        className={cn(ROW, "w-full pl-5 font-medium")}
-        aria-expanded={dialoguesOpen}
-        onClick={() => setDialoguesOpen(open => !open)}
-      >
-        {dialoguesOpen
-          ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-        <MessageSquare className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span>Dialogues</span>
-        <span className="ml-1 text-[10px] text-muted-foreground">{dialogues.length}</span>
-      </button>}
-      {dialoguesOpen && dialogues.map(dialogue => (
-        <DialogueResourceMenu key={dialogue.id} source={dialogue}>
-          <button
-            type="button"
-            title={dialogue.name}
-            className={cn(ROW, "w-full pl-11", selection?.id === dialogue.id && "bg-accent text-accent-foreground")}
-            onClick={() => setSelection(moduleDialogueSelection(dialogue))}
-          >
-            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
-            <span className="truncate">{dialogue.name}</span>
-          </button>
-        </DialogueResourceMenu>
-      ))}
     </div>
   );
 };

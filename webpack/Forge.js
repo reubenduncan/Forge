@@ -27,6 +27,7 @@ module.exports = (name, color) => ({
   mode: isProd ? 'production' : 'development',
   entry: {
     forge: [
+      './src/apps/forge/publicPath.ts',
       './src/apps/forge/index.tsx',
       './src/worker/worker-tex.ts'
     ]
@@ -68,9 +69,8 @@ module.exports = (name, color) => ({
       filename: 'style.css'
     })] : []),
     new MonacoWebpackPlugin({
-      publicPath: '/monaco',
       globalAPI: true,
-      languages: ['json']
+      languages: ['json', 'markdown', 'yaml', 'ini', 'xml', 'html', 'css', 'javascript', 'typescript', 'python', 'shell', 'sql', 'bat', 'powershell', 'lua', 'cpp']
     }),
   ],
   resolve: commonResolve,

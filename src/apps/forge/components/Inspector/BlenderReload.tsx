@@ -22,7 +22,7 @@ export function BlenderReload({ exchange, onClose, onReloaded }: {
           setStatus("");
           try {
             if (await applyBlenderExport(exchange)) {
-              setStatus("Room reloaded. Save or build the module to include these changes.");
+              setStatus(exchange.assetOnly ? "Room asset saved to the project." : "Room reloaded. Save or build the module to include these changes.");
               onReloaded?.();
             } else {
               setStatus("No new export yet. Export the room from Blender, then try again.");
@@ -32,7 +32,7 @@ export function BlenderReload({ exchange, onClose, onReloaded }: {
           } finally {
             setBusy(false);
           }
-        }}>{exchange.room ? "Reload from Blender" : "Add Exported Room"}</Button>
+        }}>{exchange.assetOnly ? "Save Room Asset" : exchange.room ? "Reload from Blender" : "Add Exported Room"}</Button>
         <Button variant="ghost" size="sm" disabled={busy} onClick={async () => {
           setError("");
           setBusy(true);

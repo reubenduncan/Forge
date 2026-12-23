@@ -1,3 +1,4 @@
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { TwoDAEditor, type TwoDASource } from "@/apps/forge/components/TwoDA/TwoDAEditor";
 import { readSelectedResource, selectionResource } from "@/apps/forge/fs/selectedResource";
 import { JournalEditor } from "@/apps/forge/components/Journal/JournalEditor";
@@ -17,6 +18,7 @@ export const ScenePanel: React.FC = () => {
   const [journal, setJournal] = useState<JournalSource>();
   const [source, setSource] = useState<DialogueSource>();
   const selection = useForgeStore(state => state.selection);
+  const projectPath = useForgeStore(state => state.projectPath);
   const openModule = useForgeStore(state => state.openModule);
   const moduleData = useForgeStore(state => state.moduleData);
   const playMode = useForgeStore(state => state.playMode);
@@ -29,15 +31,21 @@ export const ScenePanel: React.FC = () => {
   useEffect(() => {
     setSource(current => current?.session ? undefined : current);
     setJournal(current => current?.session ? undefined : current);
+    setTwoDA(current => current?.id.startsWith("module-asset:") ? undefined : current);
   }, [openModule]);
+
+  useEffect(() => {
+    setSource(undefined); setJournal(undefined); setTwoDA(undefined);
+  }, [projectPath]);
 
   useEffect(() => {
     setSource(current => current?.session && !selectedDialogue(moduleDialogueSelection(current)) ? undefined : current);
   }, [moduleData]);
 
   useEffect(() => {
+    if (playMode || selectionResource(selection)?.projectFile) return;
+    if (selection?.kind === "module") setTab("viewport");
     const dialogue = selection && selectedDialogue(selection);
-    if (playMode) return;
     if (dialogue) open(dialogue);
     const selected = selectedJournal(selection);
     if (selected) {
@@ -46,7 +54,7 @@ export const ScenePanel: React.FC = () => {
     }
     const resource = selectionResource(selection);
     if (resource?.ext.toLowerCase() === "2da") {
-      setTwoDA({ id: resource.path, name: resource.name, read: () => readSelectedResource(resource) });
+      setTwoDA({ id: resource.moduleAsset ? `${resource.path}@${ModuleSession.current?.data.name}` : resource.path, name: resource.name, read: () => readSelectedResource(resource) });
       setTab("2da");
     }
   }, [selection, playMode]);
@@ -59,7 +67,7 @@ export const ScenePanel: React.FC = () => {
 
   return <Tabs.Root value={tab} onValueChange={setTab} className="flex h-full min-h-0 flex-col">
     <Tabs.List aria-label="Editing workspace" className="flex shrink-0 border-b border-border bg-panel">
-      <Tabs.Trigger value="viewport" className={tabClass}>3D Viewport</Tabs.Trigger>
+      <Tabs.Trigger value="viewport" className={tabClass}>Scene View</Tabs.Trigger>
       <Tabs.Trigger value="dialogue" className={tabClass} disabled={playMode}>Dialogue</Tabs.Trigger>
       <Tabs.Trigger value="journal" className={tabClass} disabled={playMode}>Journal</Tabs.Trigger>
       <Tabs.Trigger value="2da" className={tabClass} disabled={playMode}>2DA</Tabs.Trigger>
@@ -68,13 +76,13 @@ export const ScenePanel: React.FC = () => {
       <SceneView active={tab === "viewport"} />
     </Tabs.Content>
     <Tabs.Content value="dialogue" forceMount className="min-h-0 flex-1 data-[state=inactive]:hidden">
-      <DialogueEditor source={source} open={open} active={tab === "dialogue"} />
+      <DialogueEditor key={projectPath} source={source} open={open} active={tab === "dialogue"} />
     </Tabs.Content>
     <Tabs.Content value="journal" forceMount className="min-h-0 flex-1 data-[state=inactive]:hidden">
-      <JournalEditor source={journal} open={setJournal} />
+      <JournalEditor key={projectPath} source={journal} open={setJournal} />
     </Tabs.Content>
     <Tabs.Content value="2da" forceMount className="min-h-0 flex-1 data-[state=inactive]:hidden">
-      <TwoDAEditor source={twoDA} open={setTwoDA} />
+      <TwoDAEditor key={projectPath} source={twoDA} open={setTwoDA} />
     </Tabs.Content>
   </Tabs.Root>;
 };

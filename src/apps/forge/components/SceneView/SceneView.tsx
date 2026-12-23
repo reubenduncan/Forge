@@ -1,3 +1,4 @@
+import { ModuleTreePanel } from "@/apps/forge/components/shell/panels/ModuleTreePanel";
 import { SceneMarkerControls } from "./SceneMarkerControls";
 import { Plane, Raycaster, Vector2, Vector3 } from "three";
 import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
@@ -446,12 +447,12 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
     void dropSceneAsset(data, point).catch(error => setSceneError(String(error)));
   };
 
-  const canPlay = !!openModule && openModule.container !== "folder" && openModule.container !== "new";
+  const canPlay = !!openModule && openModule.container !== "folder" && openModule.container !== "new" && openModule.container !== "project";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-black">
       {/* Scene toolbar */}
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-panel px-2">
+      <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-panel px-2 [&>button]:shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -464,7 +465,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : ["folder", "new"].includes(openModule?.container) ? "Build the scene to play it in the game" : "Open a module first"}
+            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : ["folder", "new", "project"].includes(openModule?.container) ? "Build the scene to play it in the game" : "Open a module first"}
           </TooltipContent>
         </Tooltip>
 
@@ -529,9 +530,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
             <Loader2 className="h-3 w-3 animate-spin" /> Building scene…
           </span>
         )}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {moduleData?.displayName ?? moduleData?.name ?? openModule?.name ?? "No module"}
-        </span>
+        {moduleData && !preview && !playMode && <SceneMarkerControls renderer={controller.ui3DRenderer} />}
       </div>
 
       {/* 3D viewport */}
@@ -555,7 +554,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
           setPlacingEntry(false);
         }}>
         <UI3DRendererView context={controller.ui3DRenderer} />
-        {moduleData && !preview && <SceneMarkerControls renderer={controller.ui3DRenderer} />}
+        <ModuleTreePanel />
         {placingEntry && !sceneError && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-background p-2 text-xs">
           Click a walkable surface to place the entry point.
         </div>}
@@ -565,7 +564,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         {!openModule && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="rounded-md bg-black/40 px-3 py-1.5 text-xs text-muted-foreground">
-              Open a .mod/.rim from the file tree to load a module.
+              Choose a project module or import a game module.
             </div>
           </div>
         )}

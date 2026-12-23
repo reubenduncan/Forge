@@ -41,6 +41,9 @@ contextBridge.exposeInMainWorld(
     writeFile: (...args: any[]) => {
       return (fs as any).writeFile(...args);
     },
+    rename: (...args: any[]) => {
+      return (fs as any).rename(...args);
+    },
     unlink: (...args: any[]) => {
       return (fs as any).unlink(...args);
     },

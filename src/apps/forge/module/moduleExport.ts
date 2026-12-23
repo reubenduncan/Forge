@@ -8,7 +8,7 @@ import { ModuleSession } from "./ModuleSession";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { fileExists, writeFile, type ExportTarget } from "@/apps/forge/helpers/AssetExtraction";
 
-interface Resource {
+export interface ModuleResource {
   resref: string;
   type: number;
   buffer: Uint8Array;
@@ -19,17 +19,20 @@ export function resourceKey(resref: string, type: number) {
   return `${type}:${resref.toLowerCase()}`;
 }
 
-async function collectResources(session: ModuleSession) {
+export async function collectResources(session: ModuleSession) {
   const module = getSceneController().module;
   if (!module || module.area.git !== session.payload.git) throw new Error("Wait for the scene to finish loading.");
   const { area } = module;
   const RT = KotOR.ResourceTypes;
   const { ifoResref, areResref, gitResref } = session.data;
-  const edits = new Map<string, Resource>();
-  const set = (resref: string, type: number, buffer: Uint8Array, part: Resource["part"] = "main") => {
+  const edits = new Map<string, ModuleResource>();
+  const set = (resref: string, type: number, buffer: Uint8Array, part: ModuleResource["part"] = "main") => {
     if (!/^[a-z0-9_]{1,16}$/i.test(resref)) throw new Error(`Invalid archive resource name "${resref}".`);
     edits.set(resourceKey(resref, type), { resref, type, buffer, part });
   };
+  for (const [key, { resref, type, buffer, part }] of session.importedResources) {
+    if (!session.retiredResources.has(key)) set(resref, type, buffer, part);
+  }
   set(ifoResref, RT.ifo, module.ifo.getExportBuffer());
   set(areResref, RT.are, area.are.getExportBuffer());
   set(gitResref, RT.git, area.git.getExportBuffer());
@@ -94,7 +97,7 @@ async function collectResources(session: ModuleSession) {
     }
   }
 
-  const resources = new Map<string, Resource>();
+  const resources = new Map<string, ModuleResource>();
   for (const [index, archive] of module.archives.entries()) {
     const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
     for (const { resRef, resType } of entries) {

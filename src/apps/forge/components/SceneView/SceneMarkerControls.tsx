@@ -13,7 +13,7 @@ export function SceneMarkerControls({ renderer }: { renderer: UI3DRenderer }) {
     <div
       role="group"
       aria-label="Scene markers"
-      className="absolute right-2 top-2 z-10 flex max-w-[min(340px,calc(100%-1rem))] flex-wrap justify-end gap-0.5 rounded-md border border-border bg-panel p-1 shadow-sm"
+      className="ml-auto flex shrink-0 items-center justify-end gap-0.5"
     >
       {types.map(({ type, label }) => {
         const Icon = MODULE_COMPONENT_ICONS[type];
@@ -23,7 +23,7 @@ export function SceneMarkerControls({ renderer }: { renderer: UI3DRenderer }) {
             type="button"
             variant={settings[type] ? "secondary" : "ghost"}
             size="icon-sm"
-            className={settings[type] ? "text-primary" : "text-muted-foreground"}
+            className={`h-6 w-6 ${settings[type] ? "text-primary" : "text-muted-foreground"}`}
             aria-label={`${label} markers`}
             aria-pressed={settings[type]}
             title={`${settings[type] ? "Hide" : "Show"} ${label.toLowerCase()} markers`}

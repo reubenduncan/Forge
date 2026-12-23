@@ -1,3 +1,4 @@
+import { readSelectedResource } from "@/apps/forge/fs/selectedResource";
 import { useEffect, useReducer } from "react";
 import * as KotOR from "@/KotOR";
 import { useForgeStore, type ForgeSelection } from "@/apps/forge/store/forgeStore";
@@ -58,7 +59,7 @@ export function selectedDialogue(selection: ForgeSelection): DialogueSource | un
   return {
     id: current ? `module-dlg:${data.resRef.toLowerCase()}` : selection.id, name: data.name,
     session: current ? session : undefined, resource: current ? data.resRef.toLowerCase() : undefined,
-    read: () => data.isArchiveEntry ? getArchiveProvider().readResource(data) : KotOR.GameFileSystem.readFile(data.path),
+    read: () => readSelectedResource(data),
   };
 }
 
@@ -99,6 +100,11 @@ export function moduleDialogues(session: ModuleSession) {
   for (const { resref, type, gff } of session.editedResources.values()) {
     if (type !== KotOR.ResourceTypes.dlg || names.has(resref.toLowerCase())) continue;
     names.set(resref.toLowerCase(), moduleDialogueSource(session, resref.toLowerCase(), async () => gff.getExportBuffer()));
+  }
+  for (const [key, { resref, type, buffer }] of session.importedResources) {
+    if (type === KotOR.ResourceTypes.dlg && !names.has(resref) && !session.retiredResources.has(key)) {
+      names.set(resref, moduleDialogueSource(session, resref, async () => buffer));
+    }
   }
   return [...names.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

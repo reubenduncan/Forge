@@ -1,3 +1,4 @@
+import { loadProjectModule } from "@/apps/forge/project/projectData";
 import { createSceneSession } from "./newScene";
 import { readSceneFolder } from "./sceneFolder";
 import * as KotOR from "@/KotOR";
@@ -78,7 +79,7 @@ export class RealModuleLoader implements ModuleLoader {
       ModuleSession.set(session);
       return session.data;
     }
-    const folder = container === "folder" ? await readSceneFolder(modulePath, directoryHandle) : undefined;
+    const folder = container === "project" ? await loadProjectModule(name) : container === "folder" ? await readSceneFolder(modulePath, directoryHandle) : undefined;
     let archive = folder?.archive as KotOR.RIMObject | KotOR.ERFObject | undefined;
     if (!archive) {
       const buffer = await KotOR.GameFileSystem.readFile(modulePath);
@@ -106,6 +107,7 @@ export class RealModuleLoader implements ModuleLoader {
 
     const data: ModuleData = {
       name,
+      displayName: name === "untitled" ? "Untitled Scene" : undefined,
       areaResref: are?.resref,
       ifoResref: ifo?.resref,
       areResref: are?.resref,
@@ -117,6 +119,9 @@ export class RealModuleLoader implements ModuleLoader {
     ModuleSession.set(new ModuleSession(data, {
       archive,
       modulePath,
+      projectModule: container === "project",
+      projectDocument: folder && "projectDocument" in folder ? folder.projectDocument : undefined,
+      projectResources: folder && "projectResources" in folder ? folder.projectResources : undefined,
       archives: folder?.archives,
       dialogueArchive: folder?.dialogueArchive,
       ifo: ifo?.gff,

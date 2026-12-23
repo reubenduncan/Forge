@@ -1,3 +1,5 @@
+import { saveGlobalAsset } from "@/apps/forge/project/projectWorkflow";
+import { ProjectSession, findResourceFile } from "@/apps/forge/project/projectData";
 import { ForgeCreature } from "@/apps/forge/module-editor/ForgeCreature";
 import { ForgeDoor } from "@/apps/forge/module-editor/ForgeDoor";
 import { CacheScope } from "@/enums/resource/CacheScope";
@@ -213,6 +215,30 @@ const placements = {
 
 export type PlacementType = keyof typeof placements;
 
+export function createDefaultTemplate(type: PlacementType, resref: string, existing?: ForgeGameObject) {
+  if (type === "room" || type === "camera") throw new Error("This object has no template resource.");
+  const object = existing ?? ForgeArea.objectInstanceFromGroupType(placements[type][0]);
+  if (object instanceof ForgeCreature) object.hitPoints = object.currentHitPoints = object.maxHitPoints = 10;
+  if (object instanceof ForgeDoor) {
+    const models = new Set(KotOR.KEYManager.Key?.keys.filter(key => key.resType === KotOR.ResourceTypes.mdl)
+      .map(key => key.resRef.toLowerCase()));
+    const rows = KotOR.TwoDAManager.datatables.get("genericdoors")?.rows ?? {};
+    const row = Object.entries(rows as Record<string, { modelname: string }>).find(([id, data]) =>
+      Number(id) <= 255 && models.has(String(data.modelname).toLowerCase()));
+    if (row) object.genericType = Number(row[0]);
+  }
+  object.setTemplateResRef(resref, placements[type][2]);
+  const gff = (object as ForgeGameObject & { exportToBlueprint(): KotOR.GFFObject }).exportToBlueprint();
+  gff.RootNode.getFieldByLabel("Tag")?.setValue(resref);
+  for (const label of ["TemplateResRef", "ResRef"]) {
+    const field = gff.RootNode.getFieldByLabel(label);
+    if (field && [KotOR.GFFDataType.RESREF, KotOR.GFFDataType.CEXOSTRING].includes(field.getType())) field.setValue(resref);
+  }
+  const name = ["FirstName", "LocName", "LocalizedName"].map(label => gff.RootNode.getFieldByLabel(label)).find(Boolean);
+  name?.getCExoLocString()?.addSubString(`New ${type}`, 0);
+  return { type: placements[type][2], gff };
+}
+
 export async function duplicateSceneObject(source: ForgeGameObject) {
   const session = ModuleSession.current;
   const controller = getSceneController();
@@ -295,6 +321,9 @@ export async function placementChoices(type: PlacementType) {
     const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
     for (const entry of entries) if (entry.resType === resourceType) names.add(entry.resRef);
   }
+  for (const asset of ProjectSession.current?.globalAssets.values() ?? []) {
+    if (asset.type === resourceType) names.add(asset.resref);
+  }
   if (type === "room") {
     for (const [name, files] of await findOverrideRoomAssets()) {
       if (files.wok) names.add(name);
@@ -306,6 +335,7 @@ export async function placementChoices(type: PlacementType) {
 export async function addSceneObject(type: PlacementType, resref = "", options: {
   position?: Vector3;
   template?: Uint8Array;
+  referenceTemplate?: boolean;
   roomAssets?: Map<number, Uint8Array>;
   keepRoomResref?: boolean;
   onPlaced?: (object: ForgeGameObject) => void;
@@ -320,7 +350,7 @@ export async function addSceneObject(type: PlacementType, resref = "", options: 
   if ((type === "room" || !fresh) && !/^[a-z0-9_]{1,16}$/.test(sourceRef)) {
     throw new Error("Enter a valid resource name.");
   }
-  resref = fresh || options.template ? privateRef() : sourceRef;
+  resref = fresh || (options.template && !options.referenceTemplate) ? privateRef() : sourceRef;
   const [group, label, resourceType] = placements[type];
   let object: ForgeGameObject;
   let struct: KotOR.GFFStruct;
@@ -375,24 +405,7 @@ export async function addSceneObject(type: PlacementType, resref = "", options: 
   if (!(object instanceof ForgeRoom) && !(object instanceof ForgeCamera)) {
     const edited = session.editedResources.get(resourceKey(resref, resourceType));
     if (fresh) {
-      if (object instanceof ForgeCreature) {
-        object.hitPoints = object.currentHitPoints = object.maxHitPoints = 10;
-      }
-      if (object instanceof ForgeDoor) {
-        const models = new Set(KotOR.KEYManager.Key?.keys.filter(key => key.resType === KotOR.ResourceTypes.mdl)
-          .map(key => key.resRef.toLowerCase()));
-        const rows = KotOR.TwoDAManager.datatables.get("genericdoors")?.rows ?? {};
-        const row = Object.entries(rows as Record<string, { modelname: string }>).find(([id, data]) =>
-          Number(id) <= 255 && models.has(String(data.modelname).toLowerCase())
-        );
-        if (row) object.genericType = Number(row[0]);
-      }
-      const instance = object as ForgeGameObject & { exportToBlueprint(): KotOR.GFFObject };
-      newTemplate = instance.exportToBlueprint();
-      newTemplate.RootNode.getFieldByLabel("Tag")?.setValue(resref);
-      const nameField = ["FirstName", "LocName", "LocalizedName"].map(label =>
-        newTemplate.RootNode.getFieldByLabel(label)).find(Boolean);
-      nameField?.getCExoLocString()?.addSubString(`New ${type}`, 0);
+      newTemplate = createDefaultTemplate(type, resref, object).gff;
     } else if (options.template) {
       newTemplate = new KotOR.GFFObject(options.template);
     }
@@ -452,7 +465,7 @@ export async function addSceneObject(type: PlacementType, resref = "", options: 
     }
   };
   const attach = () => {
-    if (newTemplate && !session.editedResources.has(key)) {
+    if (newTemplate && !options.referenceTemplate && !session.editedResources.has(key)) {
       session.editedResources.set(key, { resref, type: resourceType, gff: newTemplate });
     }
     if (start) setEntry(start);
@@ -465,7 +478,7 @@ export async function addSceneObject(type: PlacementType, resref = "", options: 
     label: `Add ${object.getEditorName()}`,
     undo: () => {
       if (start) setEntry(entry);
-      if (newTemplate) {
+      if (newTemplate && !options.referenceTemplate) {
         newTemplate = session.editedResources.get(key)?.gff ?? newTemplate;
         session.editedResources.delete(key);
       }
@@ -523,8 +536,13 @@ export function updateSceneTemplate(object: ForgeGameObject) {
   const session = ModuleSession.current;
   if (!session || object.area.git !== session.payload.git) return;
   const { templateResRef: resref, templateResType: type, blueprint: gff, area } = object;
-  session.editedResources.set(resourceKey(resref, type), { resref, type, gff });
-  session.revision++;
+  const project = ProjectSession.current;
+  if (project && findResourceFile(project, resref, type) && !findResourceFile(project, resref, type, session.data.name)) {
+    void saveGlobalAsset(resref, type, gff.getExportBuffer()).catch(error => window.alert(String(error)));
+  } else {
+    session.editedResources.set(resourceKey(resref, type), { resref, type, gff });
+    session.revision++;
+  }
   const peers = Object.values(area).filter(Array.isArray).flat().filter(
     (candidate): candidate is ForgeGameObject => candidate?.sourceStruct &&
       candidate.templateResRef === resref && candidate.templateResType === type

@@ -137,39 +137,26 @@ export class GameFileSystem {
 
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async writeFile(filepath: string, data: Uint8Array): Promise<boolean> {
-    return new Promise<boolean>( async (resolve, reject) => {
-      if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-        fs.writeFile(path.join(ApplicationProfile.directory, filepath), data, (err) => {
-          resolve(!err);
-        })
-      }else{
-        filepath = this.normalizePath(filepath);
-        const dirs = filepath.split('/');
-        const filename = dirs.pop();
-        const dirHandle = await this.resolveFilePathDirectoryHandle(filepath);
-        
-        if(!dirHandle) throw new Error('Failed to locate file directory');
-        
-        const newFile = await dirHandle.getFileHandle(filename, {
-          create: true
-        });
+    if (ApplicationProfile.ENV === ApplicationEnvironment.ELECTRON) {
+      return new Promise<boolean>(resolve => {
+        fs.writeFile(path.join(ApplicationProfile.directory, filepath), data, error => resolve(!error));
+      });
+    }
 
-        if(!newFile) throw new Error('Failed to create file');
-
-        try{
-          let stream = await newFile.createWritable();
-          await stream.write(data as any);
-          await stream.close();
-          resolve(true);
-          return;
-        }catch(e){
-          console.error(e);
-          resolve(false);
-          return;
-          // throw new Error('Failed to write file');
-        }
-      }
-    });
+    try {
+      filepath = this.normalizePath(filepath);
+      const filename = filepath.split("/").pop();
+      const directory = await this.resolveFilePathDirectoryHandle(filepath);
+      if (!directory || !filename) return false;
+      const file = await directory.getFileHandle(filename, { create: true });
+      const stream = await file.createWritable();
+      await stream.write(data as any);
+      await stream.close();
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    }
   }
 
   static async readdir(

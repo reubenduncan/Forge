@@ -1,3 +1,4 @@
+import { ProjectSession } from "@/apps/forge/project/projectData";
 import * as KotOR from "@/apps/forge/KotOR";
 import { CacheScope } from "@/enums/resource/CacheScope";
 
@@ -30,9 +31,14 @@ export async function loadOverrideRoom(resref: string, index?: Awaited<ReturnTyp
   const found = (index ?? await findOverrideRoomAssets()).get(resref);
   const assets = new Map<number, Uint8Array>();
   for (const extension of extensions) {
+    const type = KotOR.ResourceTypes[extension];
+    const shared = ProjectSession.current?.globalAssets.get(`${type}:${resref.toLowerCase()}`);
+    if (shared) {
+      assets.set(type, shared.buffer);
+      continue;
+    }
     if (!found?.[extension]) continue;
     const bytes = await KotOR.GameFileSystem.readFile(found[extension]);
-    const type = KotOR.ResourceTypes[extension];
     assets.set(type, bytes);
     KotOR.ResourceLoader.setCache(CacheScope.OVERRIDE, type, resref, bytes);
   }

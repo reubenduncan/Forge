@@ -3,7 +3,14 @@ import type { ResourcePart } from "./sceneFolder";
 import type { GFFObject } from "@/resource/GFFObject";
 import type { ModuleData } from "@/apps/forge/module/moduleTypes";
 
-interface EditedResource {
+export interface ImportedResource {
+  resref: string;
+  type: number;
+  buffer: Uint8Array;
+  part: ResourcePart;
+}
+
+export interface EditedResource {
   resref: string;
   type: number;
   gff: GFFObject;
@@ -41,6 +48,7 @@ export class ModuleSession {
   savedRevision = 0;
   geometryTextures = new Map<string, { resref: string; type: number; buffer: Uint8Array }>();
   retiredResources = new Set<string>();
+  importedResources = new Map<string, ImportedResource>();
   editedResources = new Map<string, EditedResource>();
   /** Engine objects: { archive, ifo, are, git } — see RealModuleLoader. */
   payload: any;

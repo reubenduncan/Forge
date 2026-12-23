@@ -1,3 +1,5 @@
+import { ProjectSession, findResourceFile, refreshResourceIndex, readAsset } from "@/apps/forge/project/projectData";
+import { saveGlobalAsset, saveProjectAsset } from "@/apps/forge/project/projectWorkflow";
 import { preserveRoomTransitions } from "./roomConnections";
 import * as path from "path";
 import * as fs from "fs";
@@ -15,6 +17,8 @@ export interface BlenderExchange {
   directory: string;
   resref: string;
   room?: ForgeRoom;
+  assetOnly?: boolean;
+  project?: ProjectSession;
   applied?: string;
   busy?: boolean;
   source?: string;
@@ -216,11 +220,15 @@ bpy.app.timers.register(import_room, first_interval=0.5)
 `;
 }
 
-export async function openRoomInBlender(room?: ForgeRoom) {
+export async function openRoomInBlender(room?: ForgeRoom, assetOnly = false) {
   const session = ModuleSession.current;
   if (!session || (room && session.payload.git !== room.area.git)) return undefined;
   if (!window.electron?.openForgeRoomInBlender) throw new Error("Opening Blender requires Forge Desktop.");
-  const folder = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Choose a Blender exchange folder" });
+  const project = ProjectSession.current;
+  const folder = project?.target.type === "electron"
+    ? { path: path.join(project.target.path, ...(project.settings.moduleAssetLayout === "type"
+      ? ["models", "blender", session.data.name] : ["modules", session.data.name, "blender"])) }
+    : await ForgeFileSystem.showOpenDirectoryDialog({ title: "Choose a Blender exchange folder" });
   if (!folder?.path || ModuleSession.current !== session) return undefined;
   const resref = "fr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const directory = path.join(folder.path, resref);
@@ -247,7 +255,7 @@ export async function openRoomInBlender(room?: ForgeRoom) {
   const script = blenderScript(source, resref, KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL);
   await writeFile("forge_room.py", new TextEncoder().encode(script), target);
   await window.electron.openForgeRoomInBlender(path.join(directory, "forge_room.py"));
-  const exchange: BlenderExchange = { directory, resref, source, room, session };
+  const exchange: BlenderExchange = { directory, resref, source, room, session, assetOnly, project };
   if (room) blenderExchanges.set(room, exchange);
   return exchange;
 }
@@ -257,7 +265,7 @@ function read(file: string): Promise<Uint8Array> {
 }
 
 export async function reopenBlenderExchange(exchange: BlenderExchange) {
-  if (ModuleSession.current !== exchange.session) throw new Error("The scene has changed.");
+  if (exchange.assetOnly ? ProjectSession.current !== exchange.project : ModuleSession.current !== exchange.session) throw new Error("The project or scene has changed.");
   await window.electron.openForgeRoomInBlender(path.join(exchange.directory, "forge_room.py"));
 }
 
@@ -273,7 +281,7 @@ export async function applyBlenderExport(exchange: BlenderExchange) {
 
 async function reloadBlenderRoom(exchange: BlenderExchange) {
   const { directory, resref, room, session } = exchange;
-  const active = () => ModuleSession.current === session &&
+  const active = () => exchange.assetOnly ? !!exchange.project && ProjectSession.current === exchange.project : ModuleSession.current === session &&
     (!room || (room.area.rooms.includes(room) && room.roomName === (exchange.applied ? resref : exchange.source)));
   if (!active()) throw new Error("The scene or room changed. Open the room in Blender again.");
 
@@ -308,32 +316,47 @@ async function reloadBlenderRoom(exchange: BlenderExchange) {
     textures.set(`${resref}.${extension}`, { resref, type: rt[extension], buffer: await read(path.join(exported, filename)) });
   }
 
-  const override = await overrideDirectory() ?? "Override";
-  const target = { type: "electron" as const, path: path.join(KotOR.ApplicationProfile.directory, override) };
+  const project = ProjectSession.current;
+  if (project) await refreshResourceIndex(project);
+  const override = project ? "" : path.join(KotOR.ApplicationProfile.directory, await overrideDirectory() ?? "Override");
+  const target = { type: "electron" as const, path: override };
   if (!exchange.applied) {
     for (const ext of ["mdl", "mdx", "wok"]) {
-      if (await fileExists(`${resref}.${ext}`, target)) throw new Error(`Override already contains ${resref}.${ext}.`);
+      const exists = project
+        ? findResourceFile(project, resref, rt[ext], session.data.name) || findResourceFile(project, resref, rt[ext])
+        : await fileExists(`${resref}.${ext}`, target);
+      if (exists) throw new Error(`A resource already uses ${resref}.${ext}.`);
     }
   }
   const replacements: string[] = [];
   const textureWrites = new Set(textures.keys());
   for (const [name, texture] of textures) {
-    if (!await fileExists(name, target)) continue;
-    const previous = await read(path.join(target.path, name));
+    const existing = project && ((!exchange.assetOnly ? findResourceFile(project, texture.resref, texture.type, session.data.name) : undefined) ??
+      findResourceFile(project, texture.resref, texture.type));
+    if (project ? !existing : !await fileExists(name, target)) continue;
+    const previous = existing ? (await readAsset(project.target, existing.file)).buffer : await read(path.join(target.path, name));
     if (previous.length === texture.buffer.length && previous.every((byte, i) => byte === texture.buffer[i])) {
       textureWrites.delete(name);
     } else {
       replacements.push(name);
     }
   }
-  if (replacements.length && !window.confirm(`Replace these Override textures?\n\n${replacements.join("\n")}`)) {
+  if (replacements.length && !window.confirm(`Replace these ${project ? "project" : "Override"} textures?\n\n${replacements.join("\n")}`)) {
     throw new Error("Texture replacements were cancelled.");
   }
   if (!active()) throw new Error("The scene changed before the export could load.");
   for (const [name, texture] of textures) {
-    if (textureWrites.has(name)) await writeFile(name, texture.buffer, target);
-    KotOR.ResourceLoader.setCache(CacheScope.OVERRIDE, texture.type, texture.resref, texture.buffer);
-    session.geometryTextures.set(name, texture);
+    if (project) {
+      if (!textureWrites.has(name)) continue;
+      if (!exchange.assetOnly && findResourceFile(project, texture.resref, texture.type, session.data.name)) {
+        session.geometryTextures.set(name, texture);
+        KotOR.ResourceLoader.setCache(CacheScope.MODULE, texture.type, texture.resref, texture.buffer);
+      } else await saveGlobalAsset(texture.resref, texture.type, texture.buffer);
+    } else {
+      if (textureWrites.has(name)) await writeFile(name, texture.buffer, target);
+      KotOR.ResourceLoader.setCache(CacheScope.OVERRIDE, texture.type, texture.resref, texture.buffer);
+      session.geometryTextures.set(name, texture);
+    }
   }
 
   const transitions = room ? preserveRoomTransitions(room, parsed, wok) : undefined;
@@ -355,6 +378,10 @@ async function reloadBlenderRoom(exchange: BlenderExchange) {
     if (component && component.type === "room" && component.resref === resref) {
       store.setSelection({ ...selection, label: component.label });
     }
+  } else if (exchange.assetOnly) {
+    if (!project) throw new Error("Open a project to save the room asset.");
+    // Rooms use module-local walkmeshes when placed, but the source asset is reusable.
+    for (const [type, bytes] of assets) await saveProjectAsset(resref, type, bytes);
   } else {
     await addSceneObject("room", resref, {
       roomAssets: assets,

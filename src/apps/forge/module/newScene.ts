@@ -5,10 +5,10 @@ import { ModuleSession } from "./ModuleSession";
 
 export const UNTITLED_SCENE = "Untitled Scene";
 
-export function createSceneSession() {
-  const areaRef = "untitled";
+export function createSceneSession(areaRef = "untitled") {
+  const displayName = areaRef === "untitled" ? UNTITLED_SCENE : areaRef;
   const area = new ForgeArea();
-  area.name.addSubString(UNTITLED_SCENE);
+  area.name.addSubString(displayName);
   area.tag = areaRef;
   area.sunAmbientColor = 0x7f7f7f;
   area.sunDiffuseColor = 0xffffff;
@@ -19,7 +19,7 @@ export function createSceneSession() {
   module.entryArea = areaRef;
   module.tag = areaRef;
   module.voId = "";
-  module.name.addSubString(UNTITLED_SCENE);
+  module.name.addSubString(displayName);
   crypto.getRandomValues(module.id);
 
   const ifo = module.exportToIFO();
@@ -30,7 +30,7 @@ export function createSceneSession() {
   }
   return new ModuleSession({
     name: areaRef,
-    displayName: UNTITLED_SCENE,
+    displayName,
     areaResref: areaRef,
     ifoResref: "module",
     areResref: areaRef,

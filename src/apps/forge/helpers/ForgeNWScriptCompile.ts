@@ -11,49 +11,49 @@ export function normalizeProjectRelativePath(projectRelPath: string): string {
   return projectRelPath.replace(/\\/g, "/").replace(/^\/+/, "");
 }
 
-/**
- * Resolve #include directives the same way the script editor does (via KEY/archives).
- */
+type ReadNssInclude = (resref: string) => Promise<string | undefined>;
+
+function includeNames(source: string) {
+  // Keep quoted strings intact while removing line and block comments.
+  const code = source.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    token => token.startsWith('"') ? token : token.replace(/[^\n]/g, " "));
+  return [...code.matchAll(/^\s*#\s*include\s*"?([\w.]+)"?/gm)].map(match => match[1]);
+}
+
+async function readGameInclude(resref: string) {
+  const key = KotOR.KEYManager.Key.getFileKey(resref, KotOR.ResourceTypes.nss);
+  const buffer = key && await KotOR.KEYManager.Key.getFileBuffer(key);
+  return buffer ? new TextDecoder().decode(buffer) : undefined;
+}
+
+/** Resolve transitive includes before the source that depends on them. */
 export async function resolveIncludesForNss(
   code: string,
-  includeMap: Map<string, string> = new Map()
+  includeMap: Map<string, string> = new Map(),
+  readInclude: ReadNssInclude = readGameInclude,
 ): Promise<Map<string, string>> {
-  const visited = new Set<string>();
-
-  const loadInclude = async (resref: string) => {
-    if (!resref || visited.has(resref)) return;
-    visited.add(resref);
-
-    const key = KotOR.KEYManager.Key.getFileKey(resref, KotOR.ResourceTypes.nss);
-    if (!key) return;
-    const buffer = await KotOR.KEYManager.Key.getFileBuffer(key);
-    if (!buffer) return;
-
-    const textDecoder = new TextDecoder();
-    const source = textDecoder.decode(buffer);
-
-    const nestedIncludes = [...source.matchAll(/#include\s*"?([\w\.]+)"?/g)];
-    for (const m of nestedIncludes) {
-      const nestedResref = m[1];
-      if (nestedResref && !includeMap.has(nestedResref)) await loadInclude(nestedResref);
-    }
-
-    if (!includeMap.has(resref)) {
+  const visiting = new Set<string>();
+  const normalize = (name: string) => name.replace(/\.nss$/i, "").toLowerCase();
+  const known = new Set([...includeMap.keys()].map(normalize));
+  const loadInclude = async (name: string) => {
+    const resref = normalize(name);
+    if (known.has(resref) || visiting.has(resref)) return;
+    visiting.add(resref);
+    const source = await readInclude(resref);
+    if (source !== undefined) {
+      for (const nested of includeNames(source)) await loadInclude(nested);
       includeMap.set(resref, source);
     }
+    known.add(resref);
+    visiting.delete(resref);
   };
-
-  const rootIncludes = [...code.matchAll(/#include\s*"?([\w\.]+)"?/g)];
-  for (const m of rootIncludes) {
-    const resref = m[1];
-    if (resref && !includeMap.has(resref)) await loadInclude(resref);
-  }
-
+  for (const name of includeNames(code)) await loadInclude(name);
   return includeMap;
 }
 
 export type CompileNssSourceResult = {
   ok: boolean;
+  skipped?: boolean;
   ncs?: Uint8Array;
   errors: any[];
   includeMap: Map<string, string>;
@@ -65,10 +65,23 @@ export type CompileNssSourceResult = {
  */
 export async function compileNssSource(
   rootSource: string,
-  includeMapSeed: Map<string, string> = new Map()
+  includeMapSeed: Map<string, string> = new Map(),
+  options: { readInclude?: ReadNssInclude; skipIncludeOnly?: boolean } = {},
 ): Promise<CompileNssSourceResult> {
   try {
-    const includeMap = await resolveIncludesForNss(rootSource, includeMapSeed);
+    const parser = ForgeState.nwScriptParser;
+    if (!parser) throw new Error("The NWScript compiler is not ready.");
+    if (options.skipIncludeOnly) {
+      parser.errors = [];
+      const ast = parser.parseAST(rootSource);
+      if (!ast) {
+        return { ok: false, errors: [...parser.errors], includeMap: includeMapSeed, mergedCode: rootSource };
+      }
+      const executable = ast.statements.some(statement => statement.type === "function" && !statement.header_only &&
+        (statement.name === "main" || statement.name === "StartingConditional"));
+      if (!executable) return { ok: false, skipped: true, errors: [], includeMap: includeMapSeed, mergedCode: rootSource };
+    }
+    const includeMap = await resolveIncludesForNss(rootSource, includeMapSeed, options.readInclude);
     const mergedCode = [[...includeMap.values()].join("\n"), rootSource].join("\n");
     ForgeState.nwScriptParser.parseScript(mergedCode);
 

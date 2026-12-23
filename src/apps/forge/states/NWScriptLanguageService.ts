@@ -50,7 +50,7 @@ export class NWScriptLanguageService {
 
   static initNWScriptLanguage() {
     const arg_value_parser = function( value: any ): any {
-      if(typeof value === 'undefined') return 'NULL';
+      if(value == null) return 'NULL';
       if(typeof value == 'object'){
         if(typeof value.x == 'number' && typeof value.y == 'number' && typeof value.z == 'number'){
           return `[${value.x}, ${value.y}, ${value.z}]`;
@@ -395,7 +395,7 @@ export class NWScriptLanguageService {
 
     // Register a completion item provider for the new language
     monacoEditor.languages.registerCompletionItemProvider('nwscript', {
-      provideCompletionItems: () => {
+      provideCompletionItems: (model) => {
         // console.log('auto complete');
         try{
           const local_suggestions: monacoEditor.languages.CompletionItem[] = [
@@ -475,11 +475,12 @@ export class NWScriptLanguageService {
             }
           ];
 
-          const parser = (ForgeState.tabManager.currentTab as any).nwScriptParser;
+          const currentTab = ForgeState.tabManager.currentTab as TabTextEditorState | undefined;
+          const parser = currentTab?.editor?.getModel() === model ? currentTab?.nwScriptParser : undefined;
           if(parser){
             try {
               //Local Variables - safely access, parser might be in error state
-              const l_variables = parser.local_variables || (parser.program?.scope?.variables || []);
+              const l_variables = [...(parser.program?.scope?.variables ?? []), ...(parser.program?.scope?.constants ?? [])];
               if (Array.isArray(l_variables)) {
                 for(let i = 0; i < l_variables.length; i++){
                   const l_variable = l_variables[i];
@@ -550,7 +551,7 @@ export class NWScriptLanguageService {
         if(wordObject){
           
           //Engine Constants
-          const nw_constant = ForgeState.nwScriptParser.engine_constants.find( (obj) => obj.name == wordObject.word );
+          const nw_constant = ForgeState.nwScriptParser.engine_constants.find( (obj) => obj?.name == wordObject.word );
           if(nw_constant){
             return {
               contents: [
@@ -560,73 +561,28 @@ export class NWScriptLanguageService {
             };
           }
 
-          const action = nw_actions.find( (obj) => obj[1].name == wordObject.word );
-          if(action){
-            // console.log(action);
-            let args = '';
-            // Match by function name - try wordObject.word first, then action[1].name, then action[0] as fallback
-            const function_definition = ForgeState.nwScriptParser.engine_actions.find((a) => 
-              a.name === wordObject.word || 
-              a.name === action[1].name || 
-              a.name === action[0]
-            );
-            if(!function_definition) {
-              // If we can't find the definition, still show the hover with info from NWScriptDef
-              let args_fallback = '';
-              for(let i = 0; i < action[1].args.length; i++){
-                const arg = action[1].args[i];
-                if(i > 0) args_fallback += ', ';
-                args_fallback += arg;
-              }
-              let hoverContent = `\`\`\`nwscript\n${action[1].name}(${args_fallback})\n\`\`\``;
-              if (action[1].comment && action[1].comment.trim()) {
-                hoverContent += `\n\n**Documentation:**\n\`\`\`\n${action[1].comment.trim()}\n\`\`\``;
-              }
-              return {
-                contents: [
-                  { value: `**nwscript.nss**` },
-                  { value: hoverContent }
-                ]
-              };
+          const action = nw_actions.find(action => action.name === wordObject.word);
+          if (action) {
+            const args = action.arguments.map(arg => {
+              const declaration = `${arg.datatype.value} ${arg.name}`;
+              return arg.value == null ? declaration : `${declaration} = ${arg_value_parser(arg.value)}`;
+            });
+            let hoverContent = `\`\`\`nwscript\n${action.returntype.value} ${action.name}(${args.join(', ')})\n\`\`\``;
+            if (action.comment?.trim()) {
+              hoverContent += `\n\n**Documentation:**\n\`\`\`\n${action.comment.trim()}\n\`\`\``;
             }
-            // console.log(function_definition);
-            for(let i = 0; i < action[1].args.length; i++){
-              const arg = action[1].args[i];
-              const def_arg = function_definition.arguments[i];
-              if(i > 0) args += ', ';
-              if(def_arg){
-                if(def_arg.value){
-                  const value = arg_value_parser(def_arg.value);
-                  args += `${arg} ${def_arg.name} = ${value}`;
-                }else{
-                  args += `${arg} ${def_arg.name}`;
-                }
-              }else{
-                console.warn('invalid argument', i, function_definition)
-              }
-            }
-            // Build hover content with comment from nwscript.nss
-            let hoverContent = `\`\`\`nwscript\n${function_definition.returntype.value} ${action[1].name}(${args})\n\`\`\``;
-            
-            // Add comment from nwscript.nss if available
-            if (function_definition.comment && function_definition.comment.trim()) {
-              hoverContent += `\n\n**Documentation:**\n\`\`\`\n${function_definition.comment.trim()}\n\`\`\``;
-            } else if (action[1].comment && action[1].comment.trim()) {
-              // Fallback to comment from NWScriptDef if nwscript.nss comment not available
-              hoverContent += `\n\n**Documentation:**\n\`\`\`\n${action[1].comment.trim()}\n\`\`\``;
-            }
-            
             return {
               contents: [
-                { value: `**nwscript.nss**` },
+                { value: '**nwscript.nss**' },
                 { value: hoverContent }
               ]
             };
           }
 
-          const parser = (ForgeState.tabManager.currentTab as any).nwScriptParser;
+          const currentTab = ForgeState.tabManager.currentTab as TabTextEditorState | undefined;
+          const parser = currentTab?.editor?.getModel() === model ? currentTab?.nwScriptParser : undefined;
           if(parser){
-
+            const variables = [...(parser.program?.scope?.variables ?? []), ...(parser.program?.scope?.constants ?? [])];
             const structPropertyMatches = model.getValue().matchAll(
               new RegExp("(?:[A-Za-z_]|[A-Za-z_][A-Za-z0-9_]+)\\b[\\s|\\t+]?\\.[\\s|\\t+]?"+wordObject.word+"\\b", 'g')
             );
@@ -638,11 +594,10 @@ export class NWScriptLanguageService {
               const structPropertyName = parts[1];
               if(structName){
                 //Local Variables
-                const l_struct = (parser.local_variables || []).find( (obj) => obj.name == structName );
+                const l_struct = variables.find(obj => obj?.name === structName);
                 if(l_struct?.datatype?.value == 'struct'){
-                  const struct_ref = (l_struct.type == 'variable') ? l_struct.struct_reference : l_struct ;
-                  for(let i = 0; i < struct_ref.properties.length; i++){
-                    const prop = struct_ref.properties[i];
+                  const struct_ref = l_struct.struct_reference;
+                  for (const prop of struct_ref?.type === "struct" ? struct_ref.properties : []) {
                     if(prop && prop.name == wordObject.word){
                       return {
                         contents: [
@@ -659,8 +614,8 @@ export class NWScriptLanguageService {
 
 
             //Local Variables
-            const l_variable = (parser.local_variables || []).find( (obj) => obj.name == wordObject.word );
-            if(l_variable){
+            const l_variable = variables.find(obj => obj?.name === wordObject.word);
+            if(l_variable?.datatype){
               // console.log(l_variable);
               return {
                 contents: [
@@ -670,12 +625,8 @@ export class NWScriptLanguageService {
               };
             }
 
-            //Local Function - check both local_functions (if exists) and program.functions
-            let l_function = (parser.local_functions || []).find( (obj) => obj.name == wordObject.word );
-            if(!l_function && parser.program && parser.program.functions) {
-              l_function = parser.program.functions.find( (obj) => obj.name == wordObject.word );
-            }
-            
+            const l_function = parser.program?.functions?.find(obj => obj?.name === wordObject.word);
+
             if(l_function){
               // Extract comment from source if available
               let functionComment = '';
@@ -783,16 +734,9 @@ export class NWScriptLanguageService {
           }
 
         }
-        return {
-          range: new monacoEditor.Range(
-            1,
-            1,
-            model.getLineCount(),
-            model.getLineMaxColumn(model.getLineCount())
-          ),
-        };
+        return undefined;
       }
-    } as any);
+    });
 
     // Register document symbol provider for outline/navigation (Ctrl+Shift+O / Cmd+Shift+O)
     monacoEditor.languages.registerDocumentSymbolProvider('nwscript', {
@@ -803,7 +747,7 @@ export class NWScriptLanguageService {
           
           // Get the parser from the current tab if available
           const currentTab = ForgeState.tabManager.currentTab as any;
-          let parser = currentTab?.nwScriptParser;
+          let parser = currentTab?.editor?.getModel() === model ? currentTab.nwScriptParser : undefined;
           
           // If no parser available, create a temporary one
           if (!parser) {
@@ -947,7 +891,7 @@ export class NWScriptLanguageService {
           }
 
           const currentTab = ForgeState.tabManager.currentTab as any;
-          if (!currentTab || !currentTab.nwScriptParser) {
+          if (!currentTab?.nwScriptParser || currentTab.editor?.getModel() !== model) {
             return [];
           }
 

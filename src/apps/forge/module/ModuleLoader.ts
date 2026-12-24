@@ -9,6 +9,7 @@ export interface ModuleLoader {
     name: string,
     container: ModuleContainer,
     signal?: AbortSignal,
-    directoryHandle?: FileSystemDirectoryHandle
+    directoryHandle?: FileSystemDirectoryHandle,
+    readArchive?: (file: string) => Promise<Uint8Array>
   ): Promise<ModuleData>;
 }

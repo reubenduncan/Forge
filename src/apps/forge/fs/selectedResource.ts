@@ -1,4 +1,5 @@
 import { ProjectSession } from "@/apps/forge/project/projectData";
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { readProjectFile } from "@/apps/forge/project/projectDisk";
 import { readGlobalAsset, readIndexedProjectAsset } from "@/apps/forge/project/projectWorkflow";
 import { readModuleAsset } from "@/apps/forge/module/moduleAssets";
@@ -12,6 +13,7 @@ export type ResourceEntry = Pick<ArchiveEntry, "name" | "path" | "ext"> & Partia
   moduleAsset?: boolean;
   projectAsset?: boolean;
   projectFile?: boolean;
+  projectModuleName?: string;
   projectResourcePath?: string;
   projectResourceModule?: string;
 };
@@ -24,6 +26,9 @@ export async function readSelectedResource(entry: ResourceEntry) {
   }
   if (entry.projectAsset) return readGlobalAsset(entry.resRef, entry.resType);
   if (entry.moduleAsset) {
+    if (entry.projectResourceModule && (entry.projectResourceModule !== ModuleSession.current?.data.name || ModuleSession.current?.data.memoryScene)) {
+      return readIndexedProjectAsset(entry.resRef, entry.resType, entry.projectResourceModule);
+    }
     return readModuleAsset(entry.resRef, entry.resType).catch(error => {
       if (!entry.projectResourcePath) throw error;
       return readIndexedProjectAsset(entry.resRef, entry.resType, entry.projectResourceModule);
@@ -49,7 +54,8 @@ export async function readModelPair(entry: ResourceEntry) {
     } else if (entry.projectAsset) {
       try { return readGlobalAsset(resref, KotOR.ResourceTypes[other]); } catch { /* fall through */ }
     } else if (entry.moduleAsset) {
-      const bytes = await readModuleAsset(resref, KotOR.ResourceTypes[other]).catch((): undefined => undefined);
+      const sameModule = !entry.projectResourceModule || (entry.projectResourceModule === ModuleSession.current?.data.name && !ModuleSession.current?.data.memoryScene);
+      const bytes = sameModule ? await readModuleAsset(resref, KotOR.ResourceTypes[other]).catch((): undefined => undefined) : undefined;
       if (bytes) return bytes;
       if (entry.projectResourcePath) {
         const indexed = await readIndexedProjectAsset(resref, KotOR.ResourceTypes[other], entry.projectResourceModule).catch((): undefined => undefined);

@@ -212,8 +212,9 @@ export function JournalEditor({ source, open }: { source?: JournalSource; open: 
       const snapshot = new KotOR.GFFObject(current.gff.getExportBuffer());
       let saved: boolean;
       if (ProjectSession.current) {
-        if (current.source.session) await saveProjectScene();
-        else await saveGlobalAsset(current.source.name.replace(/\.jrl$/i, "").toLowerCase(), KotOR.ResourceTypes.jrl, snapshot.getExportBuffer());
+        if (current.source.session) {
+          if (!(await saveProjectScene())) return;
+        } else await saveGlobalAsset(current.source.name.replace(/\.jrl$/i, "").toLowerCase(), KotOR.ResourceTypes.jrl, snapshot.getExportBuffer());
         saved = true;
       } else saved = await exportJournal(current.source.name, snapshot);
       if (saved) {
@@ -293,7 +294,7 @@ export function JournalEditor({ source, open }: { source?: JournalSource; open: 
       </select>}
       {current && <>
         <span className="font-semibold">{current.source.name}{current.dirty && !current.source.session ? " *" : ""}</span>
-        <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void save()}>{ProjectSession.current ? "Save Journal" : "Save Journal File…"}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={saving || current.source.session?.data.memoryScene} title={current.source.session?.data.memoryScene ? "Use File → Save Module to save this scene." : undefined} onClick={() => void save()}>{ProjectSession.current ? "Save Journal" : "Save Journal File…"}</Button>
         <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => yamlInput.current?.click()}>Import YAML…</Button>
         <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void exportYaml()}>Export YAML…</Button>
         <input ref={yamlInput} type="file" accept=".yaml,.yml" hidden onChange={event => {

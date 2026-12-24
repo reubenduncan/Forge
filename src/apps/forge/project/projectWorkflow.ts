@@ -37,14 +37,32 @@ async function saveActiveModule(format?: BuildFormat) {
   const project = requireProject();
   await syncProjectSettings(project);
   const session = ModuleSession.current;
-  if (!session?.payload.projectModule) throw new Error("Wait for the project module to load.");
+  if (!session || (!session.payload.projectModule && !session.data.memoryScene)) throw new Error("Wait for the module to load.");
   const revision = session.revision;
   const name = session.data.name;
+  if (session.data.memoryScene) {
+    await refreshResourceIndex(project);
+    const replacing = project.moduleNames.has(name);
+    if (replacing && !window.confirm(`Replace the project module ${name} with this scene?`)) return false;
+    const resources = await collectResources(session);
+    const retired = new Set([...session.retiredResources, ...[...project.resourceFiles.values()]
+      .filter(asset => asset.module === name).map(asset => resourceKey(asset.resref, asset.type))]);
+    session.payload.projectDocument = await writeProjectModule(project, name, resources, format ?? session.payload.format, retired);
+    session.payload.projectResources = resources;
+    session.payload.projectModule = true;
+    session.savedRevision = revision;
+    session.data = { ...session.data, memoryScene: false };
+    useForgeStore.getState().setModuleData(session.data);
+    project.settings.lastModule = name;
+    await writeJson(project.target, PROJECT_FILE, project.settings);
+    refreshProject();
+    return true;
+  }
   const document = await readModuleDocument(project, name);
   if (!session.dirty) {
     if (format) await writeJson(project.target, `modules/${name}.json`, { ...document, format });
     refreshProject();
-    return;
+    return true;
   }
   const loaded = session.payload.projectDocument;
   if (loaded && JSON.stringify({ ...loaded, format: document.format }) !== JSON.stringify(document)) {
@@ -64,6 +82,14 @@ async function saveActiveModule(format?: BuildFormat) {
   session.payload.projectResources = resources;
   session.savedRevision = revision;
   refreshProject();
+  return true;
+}
+
+async function prepareSceneSwitch() {
+  const session = ModuleSession.current;
+  if (!session?.dirty) return true;
+  if (session.data.memoryScene) return window.confirm("Discard unsaved edits to the open scene?");
+  return saveActiveModule();
 }
 
 async function syncProjectSettings(project: ProjectSession) {
@@ -160,7 +186,7 @@ export async function editProjectEntry(relative: string, newName?: string) {
     const mapModule = (name?: string) => module && name === module ? renamedModule || undefined : name;
 
     await syncProjectSettings(project);
-    if (ModuleSession.current?.dirty) await saveActiveModule();
+    if (ModuleSession.current?.dirty && !ModuleSession.current.data.memoryScene) await saveActiveModule();
     await refreshResourceIndex(project);
     const indexed = project.resourceFiles.get(relative);
     if (indexed && newName) {
@@ -229,7 +255,7 @@ export async function editProjectEntry(relative: string, newName?: string) {
     if (affectedSelection) state.clearSelection();
     try {
       await reloadProjectAssets(project);
-      if (open && (module === open || affected.some(asset => !asset.module || asset.module === open))) {
+      if (open && !state.moduleData?.memoryScene && (module === open || affected.some(asset => !asset.module || asset.module === open))) {
         const next = mapModule(open) ?? nextSettings.lastModule;
         if (next) await selectModule(next);
         else state.setOpenModule(null);
@@ -244,7 +270,7 @@ export async function chooseProject() {
   if (!directory?.path && !directory?.handle) return;
   return busy(async () => {
     if (ProjectSession.current) await pendingGlobalWrites.get(ProjectSession.current);
-    if (ProjectSession.current && ModuleSession.current?.dirty) await saveActiveModule();
+    if (ProjectSession.current && !(await prepareSceneSwitch())) return;
     const target = directory.handle
       ? { type: "browser" as const, handle: directory.handle as FileSystemDirectoryHandle }
       : { type: "electron" as const, path: directory.path };
@@ -288,17 +314,21 @@ export async function buildProject(format?: BuildFormat, all = false) {
   return busy(async () => {
     const project = requireProject();
     await syncProjectSettings(project);
-    if (!all && !ModuleSession.current?.payload.projectModule) throw new Error("Wait for the project module to load.");
-    if (ModuleSession.current?.dirty) await saveActiveModule(format);
-    else if (format) {
-      const name = ModuleSession.current.data.name;
+    const session = ModuleSession.current;
+    const memory = session?.data.memoryScene;
+    if (!all && !session?.payload.projectModule && !memory) throw new Error("Wait for the module to load.");
+    if (!memory && session?.dirty) await saveActiveModule(format);
+    else if (!memory && format) {
+      const name = session.data.name;
       const document = await readModuleDocument(project, name);
       await writeJson(project.target, `modules/${name}.json`, { ...document, format });
     }
-    await pendingGlobalWrites.get(project);
     await loadGlobalAssets(project);
     try {
-      return await buildProjectFiles(project, all ? undefined : ModuleSession.current?.data.name);
+      const source = !all && memory
+        ? { format: format ?? session.payload.format as BuildFormat, resources: await collectResources(session) }
+        : undefined;
+      return await buildProjectFiles(project, all ? undefined : session?.data.name, source);
     } finally {
       refreshProject();
     }
@@ -308,7 +338,7 @@ export async function buildProject(format?: BuildFormat, all = false) {
 export async function openProjectModule(name: string) {
   return busy(async () => {
     if (useForgeStore.getState().openModule?.path === `modules/${name}.json`) return;
-    if (ModuleSession.current?.dirty) await saveActiveModule();
+    if (!(await prepareSceneSwitch())) return;
     await syncProjectSettings(requireProject());
     await loadGlobalAssets(requireProject());
     const cache = KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT];
@@ -325,17 +355,25 @@ export async function newProjectModule(name: string) {
     const project = requireProject();
     if (!validResref(name)) throw new Error("Use 1–16 letters, numbers or underscores for the module ResRef.");
     if ((await listProjectModules(project)).includes(name)) throw new Error("A module already uses that name.");
-    if (ModuleSession.current?.dirty) await saveActiveModule();
+    if (!(await prepareSceneSwitch())) return;
     await createModuleFile(project, name);
     await selectModule(name);
     refreshProject();
   });
 }
 
-export async function importProjectModule(info: OpenModuleInfo) {
+export async function importProjectModule(info: OpenModuleInfo, readArchive = (file: string) => KotOR.GameFileSystem.readFile(file)) {
   return busy(async () => {
     const project = requireProject();
-    if (ModuleSession.current?.dirty) await saveActiveModule();
+    if (!(await prepareSceneSwitch())) return;
+    if (info.container === "mod" || info.container === "rim") {
+      const name = info.name.toLowerCase();
+      if (!validResref(name)) throw new Error("Invalid module ResRef.");
+      const state = useForgeStore.getState();
+      state.setOpenModule({ ...info, name, readArchive });
+      state.setSelection({ kind: "module", id: `module:${name}`, label: name });
+      return;
+    }
     const RT = KotOR.ResourceTypes;
     const folder = info.container === "folder" ? await readSceneFolder(info.path, info.directoryHandle) : undefined;
     const name = (folder?.name && validResref(folder.name) ? folder.name : folder?.area ?? info.name).toLowerCase();
@@ -345,19 +383,8 @@ export async function importProjectModule(info: OpenModuleInfo) {
       return;
     }
 
-    const archives: (KotOR.RIMObject | KotOR.ERFObject)[] = folder?.archives ?? [];
-    let dialogueArchive = folder?.dialogueArchive;
-    if (!folder) {
-      const bytes = await KotOR.GameFileSystem.readFile(info.path);
-      archives.push(await (info.container === "rim" ? new KotOR.RIMObject(bytes) : new KotOR.ERFObject(bytes)).load());
-      const companion = await KotOR.GameFileSystem.readFile(info.path.replace(/\.(mod|rim)$/i, "_s.rim")).catch((): undefined => undefined);
-      if (companion?.length) archives.push(await new KotOR.RIMObject(companion).load());
-      const dialogue = await KotOR.GameFileSystem.readFile(info.path.replace(/\.(mod|rim)$/i, "_dlg.erf")).catch((): undefined => undefined);
-      if (dialogue?.length) {
-        dialogueArchive = await new KotOR.ERFObject(dialogue).load();
-        archives.push(dialogueArchive);
-      }
-    }
+    const archives = folder?.archives ?? [];
+    const dialogueArchive = folder?.dialogueArchive;
     const resources = new Map<string, ModuleResource>();
     for (const [index, archive] of archives.entries()) {
       const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
@@ -381,7 +408,7 @@ export async function importProjectModule(info: OpenModuleInfo) {
         if (buffer?.length) resources.set(key, { resref: area, type, buffer, part: "main" });
       }
     }
-    await writeProjectModule(project, name, [...resources.values()], info.container === "rim" ? "rim" : "mod");
+    await writeProjectModule(project, name, [...resources.values()], "mod");
     await selectModule(name);
     refreshProject();
   });

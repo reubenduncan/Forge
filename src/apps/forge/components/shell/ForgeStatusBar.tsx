@@ -5,6 +5,7 @@ import { useForgeStore } from "@/apps/forge/store/forgeStore";
 export const ForgeStatusBar: React.FC = () => {
   const gameKey = useForgeStore((s) => s.gameKey);
   const moduleName = useForgeStore((s) => s.moduleData?.displayName ?? s.moduleData?.name ?? s.openModule?.name);
+  const memoryScene = useForgeStore(s => s.moduleData?.memoryScene);
   const selection = useForgeStore((s) => s.selection);
   const playMode = useForgeStore((s) => s.playMode);
 
@@ -17,7 +18,7 @@ export const ForgeStatusBar: React.FC = () => {
       <span>
         Module:{" "}
         <span className="text-foreground/80">
-          {moduleName ?? "none"}
+          {moduleName ?? "none"}{memoryScene ? " *" : ""}
         </span>
       </span>
       {selection && (

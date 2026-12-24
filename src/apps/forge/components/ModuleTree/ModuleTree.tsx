@@ -93,7 +93,7 @@ export const ModuleTree: React.FC = () => {
     setLoading(true);
     setError(null);
     const loader = getModuleLoader();
-    loader.load(openModule.path, openModule.name, openModule.container, request.signal, openModule.directoryHandle)
+    loader.load(openModule.path, openModule.name, openModule.container, request.signal, openModule.directoryHandle, openModule.readArchive)
       .then((result) => {
         if (!request.signal.aborted) {
           setModuleData(result);
@@ -152,7 +152,7 @@ export const ModuleTree: React.FC = () => {
         }
       >
         <Layers className="h-3.5 w-3.5 shrink-0 text-primary" />
-        <span className="truncate">{data.displayName ?? data.name}</span>
+        <span className="truncate">{data.displayName ?? data.name}{data.memoryScene ? " *" : ""}</span>
       </div>
 
       {groups.map(group => <GroupNode key={group.type} group={group} />)}

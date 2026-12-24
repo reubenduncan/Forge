@@ -43,6 +43,7 @@ export interface ForgeSelection {
    * (e.g. a ForgeGameObject, an EditorFile, a GFF struct, …).
    */
   data?: unknown;
+  inspectorOnly?: boolean;
 }
 
 export interface OpenModuleInfo {
@@ -53,6 +54,7 @@ export interface OpenModuleInfo {
   /** Source container type. */
   container: ModuleContainer;
   directoryHandle?: FileSystemDirectoryHandle;
+  readArchive?: (file: string) => Promise<Uint8Array>;
 }
 
 export interface ForgeStore {

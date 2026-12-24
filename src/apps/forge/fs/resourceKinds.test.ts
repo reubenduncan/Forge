@@ -1,4 +1,4 @@
-import { isModuleContainer, isArchiveContainer, mapExtToSelectionKind } from "@/apps/forge/fs/resourceKinds";
+import { isModuleContainer, isArchiveContainer, mapExtToSelectionKind, moduleArchiveSource } from "@/apps/forge/fs/resourceKinds";
 
 describe("isModuleContainer", () => {
   it("recognizes mod and rim (case-insensitive)", () => {
@@ -40,4 +40,11 @@ describe("mapExtToSelectionKind", () => {
     expect(mapExtToSelectionKind("xyz")).toBe("resource");
     expect(mapExtToSelectionKind("")).toBe("resource");
   });
+});
+
+
+it("opens the main RIM when the companion RIM is activated", () => {
+  expect(moduleArchiveSource({ name: "M12ab_s.rim", path: "modules/M12ab_s.rim", ext: "rim" }))
+    .toEqual({ name: "M12ab", path: "modules/M12ab.rim", container: "rim" });
+  expect(moduleArchiveSource({ name: "example.utc", path: "example.utc", ext: "utc" })).toBeUndefined();
 });

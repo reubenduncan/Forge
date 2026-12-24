@@ -48,8 +48,8 @@ export const ForgeMenuBar: React.FC = () => {
   const run = async (action: () => Promise<unknown>, message?: string) => {
     setExporting(true);
     try {
-      await action();
-      if (message) window.alert(message);
+      const result = await action();
+      if (message && result !== false) window.alert(message);
     } catch (error) {
       window.alert(error instanceof Error ? error.message : String(error));
     } finally {

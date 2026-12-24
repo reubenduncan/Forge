@@ -9,9 +9,9 @@ import { Button } from "@/apps/forge/ui/button";
 import { PanelSection } from "@/apps/forge/components/shell/PanelSection";
 import { useForgeStore, type ForgeSelection } from "@/apps/forge/store/forgeStore";
 import { ProjectSession, assetIdentity } from "@/apps/forge/project/projectData";
-import { listProjectDirectory } from "@/apps/forge/project/projectDisk";
-import { openProjectModule, refreshProjectAssets } from "@/apps/forge/project/projectWorkflow";
-import { mapExtToSelectionKind } from "@/apps/forge/fs/resourceKinds";
+import { listProjectDirectory, readProjectFile } from "@/apps/forge/project/projectDisk";
+import { importProjectModule, openProjectModule, refreshProjectAssets } from "@/apps/forge/project/projectWorkflow";
+import { mapExtToSelectionKind, moduleArchiveSource } from "@/apps/forge/fs/resourceKinds";
 import { extOf } from "@/apps/forge/fs/fileTree";
 import { canPlaceAsset, dragSceneAsset } from "@/apps/forge/scene/sceneAssetDrop";
 import { cn } from "@/apps/forge/ui/lib/utils";
@@ -45,50 +45,38 @@ function ProjectFileRow({ name, path, depth, onError }: {
   const moduleData = useForgeStore(state => state.moduleData);
   const selection = useForgeStore(state => state.selection);
   const setSelection = useForgeStore(state => state.setSelection);
-  const [pendingSelection, setPendingSelection] = useState(false);
   const moduleFile = /^modules\/([a-z0-9_]{1,16})\.json$/i.exec(path);
+  const archive = moduleArchiveSource({ name, path, ext: extOf(name) });
   const resource = ProjectSession.current?.resourceFiles.get(path);
   const moduleAsset = resource?.module;
   const entry = resource ? { ...assetEntry(name, moduleAsset ? "moduleAsset" : "projectAsset"), projectResourcePath: path, projectResourceModule: moduleAsset } : undefined;
-  const active = !moduleAsset || (openModule?.name === moduleAsset && !!moduleData);
+  const active = !moduleAsset || (openModule?.name === moduleAsset && !!moduleData && !moduleData.memoryScene);
   const placeable = !!entry && canPlaceAsset(entry);
   const diskId = `project-file:${path}`;
   const textFile = !moduleFile && !resource?.json && isTextResource(extOf(name), name);
-  const selected = moduleFile
-    ? openModule?.name === moduleFile[1]
-    : textFile || !entry ? selection?.id === diskId : active && selection?.id === resourceSelection(entry, !!moduleAsset).id;
+  const diskSelection: ForgeSelection = {
+    kind: "resource", id: diskId, label: name, data: {
+      name, path, ext: extOf(name), projectFile: true, isDir: false, projectModuleName: moduleFile?.[1].toLowerCase(),
+    },
+  };
+  const inspectorSelection = textFile || !entry ? diskSelection
+    : { ...resourceSelection(entry, active && !!moduleAsset), id: diskId, data: entry };
+  const selected = selection?.id === diskId ||
+    (entry && active && selection?.id === resourceSelection(entry, !!moduleAsset).id);
 
-  useEffect(() => {
-    if (!pendingSelection || !active || !entry) return;
-    setPendingSelection(false);
-    if (selection?.id === `module:${moduleAsset}`) setSelection(resourceSelection(entry, true));
-  }, [pendingSelection, active, selection]);
-
-  const choose = async () => {
+  const open = async () => {
     try {
       if (moduleFile) {
-        if (openModule?.name === moduleFile[1] && moduleData) {
-          setSelection({ kind: "module", id: `module:${moduleFile[1]}`, label: moduleData.displayName ?? moduleData.name });
-        } else await openProjectModule(moduleFile[1]);
-        return;
+        const moduleName = moduleFile[1].toLowerCase();
+        if (openModule?.name === moduleName && moduleData && !moduleData.memoryScene) {
+          setSelection({ kind: "module", id: `module:${moduleName}`, label: moduleData.displayName ?? moduleName });
+        } else await openProjectModule(moduleName);
       }
-      if (textFile) {
-        setSelection({ kind: "resource", id: diskId, label: name, data: {
-          name, path, ext: extOf(name), projectFile: true, isDir: false,
-        } });
-        return;
-      }
-      if (entry) {
-        if (!active) {
-          await openProjectModule(moduleAsset);
-          setPendingSelection(true);
-          return;
-        }
+      else if (archive) {
+        const project = ProjectSession.current;
+        if (project) await importProjectModule(archive, file => readProjectFile(project.target, file));
+      } else if (entry && active && ["dlg", "jrl", "2da"].includes(entry.ext)) {
         setSelection(resourceSelection(entry, !!moduleAsset));
-      } else {
-        setSelection({ kind: "resource", id: diskId, label: name, data: {
-          name, path, ext: extOf(name), projectFile: true, isDir: false,
-        } });
       }
     } catch (reason) { onError(String(reason)); }
   };
@@ -96,8 +84,8 @@ function ProjectFileRow({ name, path, depth, onError }: {
   const fileRow = <button type="button" title={path} disabled={busy} className={cn(row, selected && "bg-accent")}
     style={{ paddingLeft: 8 + depth * 14 + 14 }}
     draggable={placeable && !busy} onDragStart={event => { if (placeable && !busy) dragSceneAsset(event.dataTransfer, entry); }}
-    onClick={() => void choose()}>
-    {moduleFile ? <Layers size={13} className="shrink-0 text-primary" /> : <File size={13} className="shrink-0" />}
+    onClick={() => setSelection({ ...inspectorSelection, inspectorOnly: true })} onDoubleClick={() => void open()}>
+    {moduleFile || archive ? <Layers size={13} className="shrink-0 text-primary" /> : <File size={13} className="shrink-0" />}
     <span className="truncate">{name}</span>
   </button>;
   const dialogue = resource?.ext === "dlg" && moduleAsset && active && ModuleSession.current?.data.name === moduleAsset

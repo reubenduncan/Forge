@@ -47,27 +47,22 @@ async function injectAreaLayoutAndVis(
     }
   };
 
-  try {
-    const lytBuf = (await fromArchive(RT.lyt)) || (await fromResourceLoader(RT.lyt));
-    if (lytBuf) area.layout = new (KotOR as any).LYTObject(lytBuf);
-    else console.warn(`injectAreaLayoutAndVis: no LYT found for "${areaResRef}"`);
-  } catch (e) {
-    console.warn("injectAreaLayoutAndVis: failed to read LYT", e);
-  }
-
-  try {
-    const visBuf = (await fromArchive(RT.vis)) || (await fromResourceLoader(RT.vis));
-    if (visBuf) {
-      const vis = new (KotOR as any).VISObject(visBuf);
-      vis.read();
-      vis.attachArea(area);
-      area.visObject = vis;
-    } else {
-      console.warn(`injectAreaLayoutAndVis: no VIS found for "${areaResRef}"`);
-    }
-  } catch (e) {
-    console.warn("injectAreaLayoutAndVis: failed to read VIS", e);
-  }
+  await Promise.all([
+    (async () => {
+      const bytes = await fromArchive(RT.lyt) || await fromResourceLoader(RT.lyt);
+      if (bytes) area.layout = new KotOR.LYTObject(bytes);
+      else console.warn(`injectAreaLayoutAndVis: no LYT found for "${areaResRef}"`);
+    })().catch(error => console.warn("injectAreaLayoutAndVis: failed to read LYT", error)),
+    (async () => {
+      const bytes = await fromArchive(RT.vis) || await fromResourceLoader(RT.vis);
+      if (bytes) {
+        const vis = new KotOR.VISObject(bytes);
+        vis.read();
+        vis.attachArea(area);
+        area.visObject = vis;
+      }
+    })().catch(error => console.warn("injectAreaLayoutAndVis: failed to read VIS", error)),
+  ]);
 }
 
 export async function buildSceneModule(
@@ -99,48 +94,21 @@ export async function buildSceneModule(
     module.area.module = module;
     module.areas = [module.area];
 
-    // Register the full module archive set with the engine resource loader so
-    // room models / walkmeshes / textures AND blueprints (UTC/UTP/UTD/…) resolve
-    // through MDLLoader / ResourceLoader (which search ResourceLoader.ModuleArchives).
-    //
-    // For RIM modules the placed-object blueprints live in a sibling
-    // "<name>_s.rim", which the game loads alongside the main RIM (see
-    // Module.GetModuleArchives / GetModuleRimB). Without it, creatures/placeables/
-    // doors can't load their templates and never render or populate the inspector.
-    // .mod modules are self-contained, so the sibling simply won't exist.
-    try {
-      const archives: (KotOR.RIMObject | KotOR.ERFObject)[] = payload.archives ?? [payload.archive];
-      if (!payload.archives && /\.(?:mod|rim)$/i.test(payload.modulePath)) {
-        try {
-          const path = payload.modulePath.replace(/\.(?:mod|rim)$/i, "_s.rim");
-          const buffer = await KotOR.GameFileSystem.readFile(path);
-          archives.push(await new KotOR.RIMObject(buffer).load());
-        } catch (e) {
-          console.warn("Could not load companion RIM", e);
-        }
+    const archives: (KotOR.RIMObject | KotOR.ERFObject)[] = payload.archives ?? [payload.archive].filter(Boolean);
+    module.archives = archives;
+    KotOR.ResourceLoader.ModuleArchives = archives;
+    KotOR.ResourceLoader.ClearCache(CacheScope.MODULE);
+    KotOR.MDLLoader.loader.reset();
+    const cache = KotOR.ResourceLoader.CacheScopes[CacheScope.MODULE];
+    // Cache each ResRef once in archive precedence order.
+    for (const archive of archives) {
+      const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
+      for (const entry of entries) {
+        const resources = cache.get(entry.resType);
+        const resref = entry.resRef.toLowerCase();
+        if (!resources || resources.has(resref)) continue;
+        resources.set(resref, await archive.getResourceBufferByResRef(resref, entry.resType));
       }
-      const dialoguePath = payload.modulePath?.replace(/\.(?:mod|rim)$/i, "_dlg.erf");
-      if (!payload.archives && dialoguePath && dialoguePath !== payload.modulePath) {
-        const buffer = await KotOR.GameFileSystem.readFile(dialoguePath).catch((): undefined => undefined);
-        if (buffer?.length) {
-          const dialogue = await new KotOR.ERFObject(buffer).load();
-          payload.dialogueArchive = dialogue;
-          archives.push(dialogue);
-        }
-      }
-      module.archives = archives;
-      // Initialize the cache, then replay duplicates in source precedence order.
-      await KotOR.ResourceLoader.InitModuleCache(archives);
-      for (const archive of archives.slice().reverse()) {
-        const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
-        for (const entry of entries) {
-          if (archives.filter(candidate => candidate.hasResource(entry.resRef, entry.resType)).length <= 1) continue;
-          const buffer = await archive.getResourceBufferByResRef(entry.resRef, entry.resType);
-          KotOR.ResourceLoader.setCache(CacheScope.MODULE, entry.resType, entry.resRef, buffer);
-        }
-      }
-    } catch (e) {
-      console.warn("buildSceneModule: failed to register module archives", e);
     }
 
     // The area resref (e.g. "m01aa") used for LYT/VIS/GIT/ARE lookup comes

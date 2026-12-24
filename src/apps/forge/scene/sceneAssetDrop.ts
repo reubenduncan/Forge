@@ -44,12 +44,13 @@ export async function dropSceneAsset(data: string, position?: Vector3) {
   const provider = getArchiveProvider();
   if (type !== "room") {
     const resourceType = KotOR.ResourceTypes[asset.ext];
-    const local = asset.projectResourcePath && asset.projectResourceModule === session?.data.name
+    const sameProjectModule = !session?.data.memoryScene && asset.projectResourceModule === session?.data.name;
+    const local = asset.projectResourcePath && sameProjectModule
       ? await readModuleAsset(resref, resourceType).catch((): undefined => undefined) : undefined;
     const template = local ?? (asset.projectResourcePath ? await readIndexedProjectAsset(resref, resourceType, asset.projectResourceModule) : asset.projectAsset ? readGlobalAsset(resref, KotOR.ResourceTypes[asset.ext]) : asset.moduleAsset ? await readModuleAsset(resref, KotOR.ResourceTypes[asset.ext]) : "archivePath" in asset ? await provider.readResource(asset) :
       await KotOR.GameFileSystem.readFile(asset.path));
     const referenceTemplate = (asset.projectAsset || asset.moduleAsset) &&
-      (!asset.projectResourceModule || asset.projectResourceModule === session?.data.name);
+      (!asset.projectResourceModule || sameProjectModule);
     if (ModuleSession.current === session) await addSceneObject(type, resref, { position, template, referenceTemplate });
     return;
   }

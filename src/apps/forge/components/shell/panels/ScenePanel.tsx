@@ -43,7 +43,7 @@ export const ScenePanel: React.FC = () => {
   }, [moduleData]);
 
   useEffect(() => {
-    if (playMode || selectionResource(selection)?.projectFile) return;
+    if (playMode || selection?.inspectorOnly || selectionResource(selection)?.projectFile) return;
     if (selection?.kind === "module") setTab("viewport");
     const dialogue = selection && selectedDialogue(selection);
     if (dialogue) open(dialogue);

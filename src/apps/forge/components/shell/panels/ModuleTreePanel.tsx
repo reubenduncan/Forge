@@ -17,7 +17,7 @@ export const ModuleTreePanel: React.FC = () => {
     className={cn("absolute right-2 top-2 z-10 w-56 max-w-[42%] overflow-hidden rounded-md border border-border bg-panel shadow-lg",
       collapsed ? "h-auto" : "h-1/2")}
     onDragOver={event => event.stopPropagation()} onDrop={event => event.stopPropagation()}>
-    <PanelSection title={moduleName ? `Module · ${moduleName}` : "Module"}
+    <PanelSection title={moduleName ? `Module · ${moduleName}${data?.memoryScene ? " *" : ""}` : "Module"}
       className={collapsed ? "h-auto" : undefined}
       actions={<>
         {openModule && data && <ScenePlacement compact />}

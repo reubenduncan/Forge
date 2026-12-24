@@ -16,7 +16,7 @@ import { DirListing, FsEntry } from "@/apps/forge/fs/fileTree";
 import { getFileSystemProvider } from "@/apps/forge/fs/provider";
 import { getArchiveProvider } from "@/apps/forge/fs/archiveProvider";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
-import { mapExtToSelectionKind, isModuleContainer, isArchiveContainer } from "@/apps/forge/fs/resourceKinds";
+import { mapExtToSelectionKind, moduleArchiveSource, isArchiveContainer } from "@/apps/forge/fs/resourceKinds";
 import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
 import { GameFileExtractionMenu, useGameFileExtractionMenu } from "./GameFileExtractionMenu";
 
@@ -33,40 +33,21 @@ const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
   const setSelection = useForgeStore((s) => s.setSelection);
   const openExtractionMenu = useGameFileExtractionMenu();
 
-  const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
   const selected = selection?.id === entry.path;
-
-  const onClick = () => {
-    if (isModule) {
-      const name = entry.name.replace(/\.[^.]+$/, "");
-      void importProjectModule({ path: entry.path, name, container: entry.ext === "rim" ? "rim" : "mod" })
-        .catch(error => window.alert(error instanceof Error ? error.message : String(error)));
-    } else {
-      setSelection({
-        kind: mapExtToSelectionKind(entry.ext),
-        id: entry.path,
-        label: entry.name,
-        data: entry,
-      });
-    }
-  };
 
   return (
     <div
       className={cn(ROW, selected && "bg-accent text-accent-foreground")}
       style={{ paddingLeft: depth * 12 + 8 }}
-      onClick={onClick}
+      onClick={() => setSelection({ kind: mapExtToSelectionKind(entry.ext), id: entry.path, label: entry.name, data: entry, inspectorOnly: true })}
+      onDoubleClick={() => setSelection({ kind: mapExtToSelectionKind(entry.ext), id: entry.path, label: entry.name, data: entry })}
       onContextMenu={event => openExtractionMenu(event, entry)}
       draggable={canPlaceAsset(entry)}
       onDragStart={event => dragSceneAsset(event.dataTransfer, entry)}
       title={entry.path}
     >
       <span className="w-3.5" />
-      {isModule ? (
-        <Package className="h-3.5 w-3.5 shrink-0 text-primary" />
-      ) : (
-        <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      )}
+      <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       <span className="truncate">{entry.name}</span>
     </div>
   );
@@ -141,7 +122,7 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
   const setSelection = useForgeStore((s) => s.setSelection);
   const openExtractionMenu = useGameFileExtractionMenu();
 
-  const isModule = isModuleContainer(entry.ext) && !/_s\.rim$/i.test(entry.name);
+  const module = moduleArchiveSource(entry);
   const ext = entry.ext.toLowerCase();
   const archiveType = ext === "bif" ? "bif" : ext === "erf" ? "erf" : ext === "mod" ? "mod" : "rim";
 
@@ -170,44 +151,42 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
     toggle();
   };
 
-  const handleRowClick = () => {
-    if (isModule) {
-      const name = entry.name.replace(/\.[^.]+$/, "");
-      void importProjectModule({ path: entry.path, name, container: entry.ext === "rim" ? "rim" : "mod" })
-        .catch(error => window.alert(error instanceof Error ? error.message : String(error)));
-    } else {
-      toggle();
-    }
+  const openModule = () => {
+    if (!module) return;
+    void importProjectModule(module)
+      .catch(error => window.alert(error instanceof Error ? error.message : String(error)));
   };
-
-  const handleEntryClick = (archiveEntry: ArchiveEntry) => {
+  const handleEntryClick = (archiveEntry: ArchiveEntry, inspectorOnly: boolean) => {
     setSelection({
       kind: mapExtToSelectionKind(archiveEntry.ext),
       id: archiveEntry.path,
       label: archiveEntry.name,
       data: { ...archiveEntry, isArchiveEntry: true },
+      inspectorOnly,
     });
   };
 
-  const selected = !isModule && selection?.id === entry.path;
+  const selected = selection?.id === entry.path;
 
   return (
     <>
       <div
         className={cn(ROW, selected && "bg-accent text-accent-foreground")}
         style={{ paddingLeft: depth * 12 + 8 }}
-        onClick={handleRowClick}
+        onClick={() => setSelection({ kind: "resource", id: entry.path, label: entry.name, data: entry, inspectorOnly: true })}
+        onDoubleClick={openModule}
         onContextMenu={event => openExtractionMenu(event, entry)}
         title={entry.path}
       >
-        <span onClick={handleChevronClick} className="flex items-center">
+        <button type="button" aria-label={`${open ? "Collapse" : "Expand"} ${entry.name}`} aria-expanded={open}
+          onClick={handleChevronClick} onDoubleClick={event => event.stopPropagation()} className="flex items-center">
           {open ? (
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           ) : (
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           )}
-        </span>
-        {isModule ? (
+        </button>
+        {module ? (
           <Package className="h-3.5 w-3.5 shrink-0 text-primary" />
         ) : (
           <Archive className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
@@ -224,7 +203,8 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
                 key={ae.path}
                 className={cn(ROW, entrySelected && "bg-accent text-accent-foreground")}
                 style={{ paddingLeft: (depth + 1) * 12 + 8 }}
-                onClick={() => handleEntryClick(ae)}
+                onClick={() => handleEntryClick(ae, true)}
+                onDoubleClick={() => handleEntryClick(ae, false)}
                 onContextMenu={event => openExtractionMenu(event, { ...ae, isArchiveEntry: true })}
                 draggable={canPlaceAsset(ae)}
                 onDragStart={event => dragSceneAsset(event.dataTransfer, ae)}

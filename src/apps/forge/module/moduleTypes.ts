@@ -30,6 +30,7 @@ export interface ModuleData {
   /** Module resref (file basename without extension). */
   name: string;
   displayName?: string;
+  memoryScene?: boolean;
   /** Primary area resref (from the IFO area list / ARE). */
   areaResref?: string;
   /** Resrefs of the module-level GFFs for the inspector. */

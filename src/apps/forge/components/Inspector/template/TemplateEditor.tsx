@@ -1,4 +1,4 @@
-import { saveGlobalAsset } from "@/apps/forge/project/projectWorkflow";
+import { saveGlobalAsset, saveProjectAsset } from "@/apps/forge/project/projectWorkflow";
 import { resourceKey } from "@/apps/forge/module/moduleExport";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { readSelectedResource } from "@/apps/forge/fs/selectedResource";
@@ -211,7 +211,7 @@ interface Props {
 
 export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
   const playMode = useForgeStore(state => state.playMode);
-  const data = selection.data as { type?: string; index?: number; path?: string; isArchiveEntry?: boolean; moduleAsset?: boolean; projectAsset?: boolean; resRef?: string; resType?: number };
+  const data = selection.data as { type?: string; index?: number; path?: string; isArchiveEntry?: boolean; moduleAsset?: boolean; projectAsset?: boolean; projectResourceModule?: string; resRef?: string; resType?: number };
   const object = data?.type && typeof data.index === "number" ? sceneObject(data.type, data.index) : undefined;
   const sharedTemplate = object?.blueprint.RootNode.getFields().length ? object.blueprint.RootNode : null;
   const [assetGff, setAssetGff] = useState<KotOR.GFFObject>();
@@ -367,6 +367,11 @@ export const TemplateEditor: React.FC<Props> = ({ selection, schema }) => {
     const resref = data.resRef;
     const type = data.resType;
     const session = ModuleSession.current;
+    if (data.projectResourceModule && (data.projectResourceModule !== session?.data.name || session?.data.memoryScene)) {
+      void saveProjectAsset(resref, type, assetGff.getExportBuffer(), data.projectResourceModule)
+        .catch(reason => setError(String(reason)));
+      return;
+    }
     const area = getSceneController().module?.area;
     const peer = area && Object.values(area).filter(Array.isArray).flat().find(candidate =>
       candidate?.sourceStruct && candidate.templateResRef === resref && candidate.templateResType === type);

@@ -55,7 +55,7 @@ function packageModule(name: string, format: BuildFormat, resources: ModuleResou
   return files;
 }
 
-export async function buildProjectFiles(project: ProjectSession, selected?: string) {
+export async function buildProjectFiles(project: ProjectSession, selected?: string, source?: { format: BuildFormat; resources: ModuleResource[] }) {
   await ensureProjectDirectory(project.target, "build/modules");
   await ensureProjectDirectory(project.target, "build/override");
   const modules = selected ? [selected] : await listProjectModules(project);
@@ -85,7 +85,7 @@ export async function buildProjectFiles(project: ProjectSession, selected?: stri
     if (!files.has(file)) files.set(file, resource.buffer);
   }
   for (const name of modules) {
-    const { document, resources } = await readProjectModule(project, name, true);
+    const { document, resources } = source ? { document: source, resources: source.resources } : await readProjectModule(project, name, true);
     try {
       const compiled = await compileResources(resources, globals);
       // Scripts may be invoked dynamically, so include the shared script library

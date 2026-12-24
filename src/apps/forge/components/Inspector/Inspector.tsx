@@ -1,3 +1,5 @@
+import { ProjectSession, readModuleDocument } from "@/apps/forge/project/projectData";
+import { fromProjectGff } from "@/apps/forge/project/gffJson";
 import { isTextResource } from "./textResourceTypes";
 import { useUnsavedInspectorText } from "./TextResourceInspector";
 import { ResourcePreview, supportsResourcePreview } from "./ResourcePreview";
@@ -93,7 +95,11 @@ export const Inspector: React.FC = () => {
   const kind = ext ? mapExtToSelectionKind(ext) : selection.kind;
   const schema = TEMPLATE_SCHEMAS[kind];
 
-  if (entry?.projectFile) return <ResourceView key={selection.id} selection={selection} isGff={kind === "gff" || !!schema} />;
+  const documentName = selectionResource(selection)?.projectModuleName;
+  if (documentName && (documentName !== session?.data.name || session?.data.memoryScene)) {
+    return <ProjectModuleInspector key={selection.id} name={documentName} />;
+  }
+  if (entry?.projectFile && !documentName) return <ResourceView key={selection.id} selection={selection} isGff={kind === "gff" || !!schema} />;
 
   if (kind === "gff" || ext === "jrl" || supportsResourcePreview(ext, entry?.name) || ((entry?.isArchiveEntry || entry?.moduleAsset || entry?.projectAsset) && !schema)) {
     return <ResourceView key={selection.id} selection={selection} isGff={kind === "gff"} />;
@@ -133,7 +139,7 @@ export const Inspector: React.FC = () => {
   }
 
   // --- Module-level selection (.ifo / .are) ---
-  if (selection.kind === "module") {
+  if (selection.kind === "module" || documentName) {
     const ifo = session?.getModuleGFF("ifo");
     const are = session?.getModuleGFF("are");
     const data = moduleData;
@@ -246,6 +252,28 @@ export const Inspector: React.FC = () => {
 function RemoveObject({ object }: { object: NonNullable<ReturnType<typeof sceneObject>> }) {
   return <button type="button" className="mx-3 mb-2 text-xs text-destructive disabled:opacity-50"
     onClick={() => removeSceneObject(object)}>Remove from Scene</button>;
+}
+
+function ProjectModuleInspector({ name }: { name: string }) {
+  const [fields, setFields] = useState<{ ifo: KotOR.GFFObject; are: KotOR.GFFObject }>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    const project = ProjectSession.current;
+    if (project) void readModuleDocument(project, name).then(document => {
+      if (!cancelled) setFields({ ifo: fromProjectGff(document.ifo.gff), are: fromProjectGff(document.are.gff) });
+    }).catch(reason => { if (!cancelled) setError(String(reason)); });
+    return () => { cancelled = true; };
+  }, [name]);
+  return <div className="h-full overflow-auto forge-scroll">
+    <Header icon={<Layers className="h-4 w-4" />} title={name} subtitle="Module" />
+    {error && <p role="alert" className="px-3 py-1 text-xs text-destructive">{error}</p>}
+    {!fields && !error && <p className="px-3 py-1 text-xs">Loading module properties…</p>}
+    {fields && <>
+      <Section title="Module Info (.ifo)"><GFFFieldsView struct={fields.ifo.RootNode} /></Section>
+      <Section title="Area (.are)" defaultOpen={false}><GFFFieldsView struct={fields.are.RootNode} /></Section>
+    </>}
+  </div>;
 }
 
 const ResourceView: React.FC<{ selection: ForgeSelection; isGff: boolean }> = ({ selection, isGff }) => {

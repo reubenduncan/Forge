@@ -377,14 +377,15 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
         <span className="truncate text-xs font-semibold" title={activeDoc.source.name}>
           {activeDoc.source.name}{activeDoc.edited !== activeDoc.saved && !activeDoc.source.resource ? " *" : ""}
         </span>
-        <Button type="button" variant="outline" size="sm" disabled={saving} onClick={async () => {
+        <Button type="button" variant="outline" size="sm" disabled={saving || activeDoc.source.session?.data.memoryScene} title={activeDoc.source.session?.data.memoryScene ? "Use File → Save Module to save this scene." : undefined} onClick={async () => {
           setSaving(true);
           setError("");
           try {
             let saved: boolean;
             if (ProjectSession.current) {
-              if (activeDoc.source.session) await saveProjectScene();
-              else await saveGlobalAsset(activeDoc.source.name.replace(/\.dlg$/i, "").toLowerCase(), KotOR.ResourceTypes.dlg, activeDoc.gff.getExportBuffer());
+              if (activeDoc.source.session) {
+                if (!(await saveProjectScene())) return;
+              } else await saveGlobalAsset(activeDoc.source.name.replace(/\.dlg$/i, "").toLowerCase(), KotOR.ResourceTypes.dlg, activeDoc.gff.getExportBuffer());
               saved = true;
             } else saved = await saveDialogueFile(activeDoc.source.name, activeDoc.gff);
             if (saved) {

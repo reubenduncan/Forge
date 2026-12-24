@@ -185,7 +185,7 @@ export class ERFObject {
     const buffer = new Uint8Array(resource.size);
 
     if(this.inMemory){
-      buffer.set(this.buffer.slice(resource.offset, resource.offset + resource.size));
+      buffer.set(this.buffer.subarray(resource.offset, resource.offset + resource.size));
       return buffer;
     }else{
       const fd = await this.getFileDescription();

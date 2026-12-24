@@ -71,7 +71,8 @@ export class RealModuleLoader implements ModuleLoader {
     name: string,
     container: ModuleContainer,
     signal?: AbortSignal,
-    directoryHandle?: FileSystemDirectoryHandle
+    directoryHandle?: FileSystemDirectoryHandle,
+    readArchive = (file: string) => KotOR.GameFileSystem.readFile(file)
   ): Promise<ModuleData> {
     if (container === "new") {
       signal?.throwIfAborted();
@@ -81,10 +82,23 @@ export class RealModuleLoader implements ModuleLoader {
     }
     const folder = container === "project" ? await loadProjectModule(name) : container === "folder" ? await readSceneFolder(modulePath, directoryHandle) : undefined;
     let archive = folder?.archive as KotOR.RIMObject | KotOR.ERFObject | undefined;
+    const memoryScene = container === "mod" || container === "rim";
+    let archives: (KotOR.RIMObject | KotOR.ERFObject)[] = folder?.archives;
+    let dialogueArchive = folder?.dialogueArchive;
     if (!archive) {
-      const buffer = await KotOR.GameFileSystem.readFile(modulePath);
-      archive = container === "rim" ? new KotOR.RIMObject(buffer) : new KotOR.ERFObject(buffer);
-      await archive.load();
+      const sibling = (suffix: string) => readArchive(modulePath.replace(/\.(?:mod|rim)$/i, suffix))
+        .catch((): undefined => undefined);
+      const [main, companion, dialogue] = await Promise.all([
+        readArchive(modulePath), sibling("_s.rim"), sibling("_dlg.erf"),
+      ]);
+      signal?.throwIfAborted();
+      archive = await (container === "rim" ? new KotOR.RIMObject(main) : new KotOR.ERFObject(main)).load();
+      archives = [archive];
+      if (companion?.length) archives.push(await new KotOR.RIMObject(companion).load());
+      if (dialogue?.length) {
+        dialogueArchive = await new KotOR.ERFObject(dialogue).load();
+        archives.push(dialogueArchive);
+      }
     }
     if (folder) {
       const candidate = folder.name ?? name;
@@ -92,21 +106,25 @@ export class RealModuleLoader implements ModuleLoader {
     }
 
     const RT = KotOR.ResourceTypes;
-    const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
-    const readGFF = async (resType: number) => {
-      const res = entries.find(entry => entry.resType === resType && (!folder ||
-        entry.resRef === (resType === RT.ifo ? "module" : folder.area)));
-      if (!res) return undefined;
-      const buf = await archive.getResourceBufferByResRef(res.resRef, resType);
-      return { gff: new KotOR.GFFObject(buf), resref: res.resRef };
+    const readGFF = async (resType: number, expected?: string) => {
+      for (const source of archives ?? [archive]) {
+        const entries = source instanceof KotOR.ERFObject ? source.keyList : source.resources;
+        const res = entries.find(entry => entry.resType === resType &&
+          (!expected || entry.resRef.toLowerCase() === expected));
+        if (!res) continue;
+        const buf = await source.getResourceBufferByResRef(res.resRef, resType);
+        return { gff: new KotOR.GFFObject(buf), resref: res.resRef.toLowerCase() };
+      }
     };
 
-    const ifo = await readGFF(RT.ifo);
-    const are = await readGFF(RT.are);
-    const git = await readGFF(RT.git);
+    const ifo = await readGFF(RT.ifo, "module") ?? await readGFF(RT.ifo);
+    const areaName = folder?.area ?? strField(ifo?.gff.RootNode, "Mod_Entry_Area")?.toLowerCase();
+    const [are, git] = await Promise.all([readGFF(RT.are, areaName), readGFF(RT.git, areaName)]);
+    if (memoryScene && (!ifo || !are || !git)) throw new Error("The archive is missing the module IFO, ARE, or GIT.");
 
     const data: ModuleData = {
       name,
+      memoryScene,
       displayName: name === "untitled" ? "Untitled Scene" : undefined,
       areaResref: are?.resref,
       ifoResref: ifo?.resref,
@@ -120,10 +138,11 @@ export class RealModuleLoader implements ModuleLoader {
       archive,
       modulePath,
       projectModule: container === "project",
+      format: container === "rim" ? "rim" : "mod",
       projectDocument: folder && "projectDocument" in folder ? folder.projectDocument : undefined,
       projectResources: folder && "projectResources" in folder ? folder.projectResources : undefined,
-      archives: folder?.archives,
-      dialogueArchive: folder?.dialogueArchive,
+      archives,
+      dialogueArchive,
       ifo: ifo?.gff,
       are: are?.gff,
       git: git?.gff,

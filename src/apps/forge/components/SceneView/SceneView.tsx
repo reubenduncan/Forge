@@ -447,7 +447,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
     void dropSceneAsset(data, point).catch(error => setSceneError(String(error)));
   };
 
-  const canPlay = !!openModule && openModule.container !== "folder" && openModule.container !== "new" && openModule.container !== "project";
+  const canPlay = !!openModule && !openModule.readArchive && openModule.container !== "folder" && openModule.container !== "new" && openModule.container !== "project";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-black">
@@ -465,7 +465,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : ["folder", "new", "project"].includes(openModule?.container) ? "Build the scene to play it in the game" : "Open a module first"}
+            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : (openModule?.readArchive || ["folder", "new", "project"].includes(openModule?.container)) ? "Build the scene to play it in the game" : "Open a module first"}
           </TooltipContent>
         </Tooltip>
 

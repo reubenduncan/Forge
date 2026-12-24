@@ -744,22 +744,27 @@ export class ForgeArea extends ForgeGameObject{
     // this.walkEdges = [];
     // this.walkFaces = [];
     
-    for(let i = 0; i < this.rooms.length; i++){
-      const room = this.rooms[i];
-      try {
-        room.geometryAssets = await loadOverrideRoom(room.roomName, overrides);
-        await room.load(false);
-        const model = room.model;
-        
-        if(model instanceof KotOR.OdysseyModel3D){
-          model.name = room.roomName;
-          this.context.addObjectToGroup(room.container, GroupType.ROOMS);
+    // Overlap room asset reads while keeping renderer insertion in layout order.
+    const batchSize = 4;
+    for (let start = 0; start < this.rooms.length; start += batchSize) {
+      const batch = this.rooms.slice(start, start + batchSize);
+      const loaded = await Promise.all(batch.map(async room => {
+        try {
+          room.geometryAssets = await loadOverrideRoom(room.roomName, overrides);
+          await room.load(false);
+          return room.model instanceof KotOR.OdysseyModel3D;
+        } catch (error) {
+          console.warn(`ForgeArea.loadRooms: skipping room ${room.roomName}`, error);
+          return false;
         }
-      } catch (e) {
-        console.warn(`ForgeArea.loadRooms: skipping room ${room.roomName || i}`, e);
+      }));
+      for (const [index, room] of batch.entries()) {
+        if (!loaded[index]) continue;
+        room.model.name = room.roomName;
+        this.context.addObjectToGroup(room.container, GroupType.ROOMS);
       }
     }
-    
+
     // Invalidate cache after loading rooms (containers now have children)
     this.invalidateWalkmeshCache();
 

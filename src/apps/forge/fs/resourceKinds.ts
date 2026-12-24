@@ -40,3 +40,16 @@ export function mapExtToSelectionKind(ext: string): SelectionKind {
   if (TEXTURE_EXTS.has(e)) return "texture";
   return "resource";
 }
+
+
+/** Resolve a module archive row to the main file of its module. */
+export function moduleArchiveSource(entry: { name: string; path: string; ext: string }) {
+  const ext = entry.ext.toLowerCase();
+  if (ext !== "mod" && ext !== "rim") return undefined;
+  const companion = ext === "rim" && /_s\.rim$/i.test(entry.name);
+  return {
+    path: companion ? entry.path.replace(/_s(\.rim)$/i, "$1") : entry.path,
+    name: entry.name.replace(companion ? /_s\.rim$/i : /\.[^.]+$/, ""),
+    container: ext,
+  } as const;
+}

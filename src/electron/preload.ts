@@ -81,6 +81,9 @@ contextBridge.exposeInMainWorld(
     mkdirSync: (...args: any[]) => {
       return (fs as any).mkdirSync(...args);
     },
+    rm: (...args: any[]) => {
+      return (fs as any).rm(...args);
+    },
     rmdir: (...args: any[]) => {
       return (fs as any).rmdir(...args);
     },

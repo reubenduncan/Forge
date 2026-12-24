@@ -1,4 +1,4 @@
-import { DialogueResourceMenu } from "@/apps/forge/components/ModuleTree/DialogueResourceMenu";
+import { ProjectEntryMenu } from "@/apps/forge/components/Project/ProjectEntryMenu";
 import { selectedDialogue } from "@/apps/forge/components/Dialogue/dialogueSource";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { AddProjectAssetMenu } from "@/apps/forge/components/Project/AddProjectAssetMenu";
@@ -102,7 +102,7 @@ function ProjectFileRow({ name, path, depth, onError }: {
   </button>;
   const dialogue = resource?.ext === "dlg" && moduleAsset && active && ModuleSession.current?.data.name === moduleAsset
     ? selectedDialogue(resourceSelection(entry, true)) : undefined;
-  return dialogue ? <DialogueResourceMenu source={dialogue}>{fileRow}</DialogueResourceMenu> : fileRow;
+  return <ProjectEntryMenu path={path} name={name} dialogue={dialogue} onError={onError}>{fileRow}</ProjectEntryMenu>;
 }
 
 interface DirectoryProps {
@@ -143,12 +143,14 @@ function ProjectFolder({ name, ...props }: DirectoryProps & { name: string }) {
   const Chevron = open ? ChevronDown : ChevronRight;
   const Icon = open ? FolderOpen : Folder;
   return <>
-    <button type="button" title={path} aria-expanded={open} className={row} style={{ paddingLeft: 8 + depth * 14 }}
-      onClick={() => setOpen(value => !value)}>
-      <Chevron size={13} className="shrink-0 text-muted-foreground" />
-      <Icon size={13} className="shrink-0 text-amber-400/80" />
-      <span className="truncate">{name}</span>
-    </button>
+    <ProjectEntryMenu path={path} name={name} directory onError={props.onError}>
+      <button type="button" title={path} aria-expanded={open} className={row} style={{ paddingLeft: 8 + depth * 14 }}
+        onClick={() => setOpen(value => !value)}>
+        <Chevron size={13} className="shrink-0 text-muted-foreground" />
+        <Icon size={13} className="shrink-0 text-amber-400/80" />
+        <span className="truncate">{name}</span>
+      </button>
+    </ProjectEntryMenu>
     {open && <ProjectDirectory {...props} depth={depth + 1} />}
   </>;
 }

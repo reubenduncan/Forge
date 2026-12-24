@@ -7,8 +7,8 @@ import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { createSceneSession } from "@/apps/forge/module/newScene";
 import { collectResources, resourceKey, type ModuleResource } from "@/apps/forge/module/moduleExport";
 import { readSceneFolder, isMainResource } from "@/apps/forge/module/sceneFolder";
-import { ProjectSession, PROJECT_FILE, type ProjectSettings, type BuildFormat, type ProjectAsset, listProjectModules, readProjectModule, readModuleDocument, writeProjectModule, readAsset, writeAsset, validResref, assetIdentity, refreshResourceIndex, findResourceFile, defaultResourceDirectory } from "./projectData";
-import { listProjectDirectory, readJson, writeJson, removeProjectFile, writeProjectFile } from "./projectDisk";
+import { ProjectSession, PROJECT_FILE, type ProjectSettings, type BuildFormat, type ProjectAsset, listProjectModules, readProjectModule, readModuleDocument, writeProjectModule, readAsset, writeAsset, validResref, assetIdentity, refreshResourceIndex, findResourceFile, defaultResourceDirectory, resourceScope } from "./projectData";
+import { listProjectDirectory, readJson, writeJson, removeProjectFile, writeProjectFile, renameProjectEntry, deleteProjectEntry, validateProjectEntryName } from "./projectDisk";
 
 const pendingGlobalWrites = new WeakMap<ProjectSession, Promise<void>>();
 
@@ -112,17 +112,129 @@ async function loadGlobalAssets(project: ProjectSession) {
   project.globalAssets = assets;
 }
 
+async function reloadProjectAssets(project: ProjectSession) {
+  await loadGlobalAssets(project);
+  const cache = KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT];
+  cache.forEach(resources => resources.clear());
+  for (const asset of project.globalAssets.values()) cache.get(asset.type)?.set(asset.resref, asset.buffer);
+  KotOR.MDLLoader.loader.reset();
+}
+
 export async function refreshProjectAssets() {
   return busy(async () => {
     const project = requireProject();
     await pendingGlobalWrites.get(project);
     await syncProjectSettings(project);
-    await loadGlobalAssets(project);
-    const cache = KotOR.ResourceLoader.CacheScopes[CacheScope.PROJECT];
-    cache.forEach(resources => resources.clear());
-    for (const asset of project.globalAssets.values()) cache.get(asset.type)?.set(asset.resref, asset.buffer);
-    KotOR.MDLLoader.loader.reset();
+    await reloadProjectAssets(project);
     refreshProject();
+  });
+}
+
+function withinPath(file: string, parent: string) {
+  return file === parent || file.startsWith(parent + "/");
+}
+
+/** Change a project entry on disk, preserving resource scopes and rebuilding the index. */
+export async function editProjectEntry(relative: string, newName?: string) {
+  return busy(async () => {
+    const project = requireProject();
+    if ([PROJECT_FILE, "modules"].includes(relative.toLowerCase())) throw new Error("This entry is required by the project.");
+    const parent = relative.split("/").slice(0, -1).join("/");
+    const basename = relative.split("/").pop();
+    if (newName !== undefined) {
+      validateProjectEntryName(newName);
+      if (newName === basename) return;
+    }
+    const entries = await listProjectDirectory(project.target, parent);
+    const source = entries.find(entry => entry.name === basename);
+    if (!source) throw new Error("The project entry no longer exists.");
+    if (newName && entries.some(entry => entry.name !== basename && entry.name.toLowerCase() === newName.toLowerCase())) {
+      throw new Error(`An entry named ${newName} already exists.`);
+    }
+    const module = !source.directory && /^modules\/([a-z0-9_]{1,16})\.json$/i.exec(relative)?.[1].toLowerCase();
+    const renamedModule = module && newName ? /^([a-z0-9_]{1,16})\.json$/.exec(newName)?.[1] : undefined;
+    if (module && newName && !renamedModule) throw new Error("Use a lowercase module ResRef followed by .json.");
+    const destination = newName ? (parent ? `${parent}/${newName}` : newName) : undefined;
+    const mapPath = (file: string) => withinPath(file, relative)
+      ? destination && destination + file.slice(relative.length) : file;
+    const mapModule = (name?: string) => module && name === module ? renamedModule || undefined : name;
+
+    await syncProjectSettings(project);
+    if (ModuleSession.current?.dirty) await saveActiveModule();
+    await refreshResourceIndex(project);
+    const indexed = project.resourceFiles.get(relative);
+    if (indexed && newName) {
+      const next = assetIdentity(newName);
+      if (next.type !== indexed.type || next.json !== indexed.json) throw new Error("Keep the original resource file extension when renaming an asset.");
+    }
+    const settings = project.settings;
+    const scopes: Record<string, string | null> = {};
+    for (const [file, scope] of Object.entries(settings.resourceScopes ?? {})) {
+      const next = mapPath(file);
+      if (next) scopes[next] = mapModule(scope ?? undefined) ?? null;
+    }
+    const remapPaths = (paths?: string[]) => paths?.map(mapPath).filter((file): file is string => !!file);
+    const nextSettings: ProjectSettings = { ...settings, resourceScopes: scopes,
+      ignoredResourcePaths: remapPaths(settings.ignoredResourcePaths), buildOutputs: remapPaths(settings.buildOutputs),
+      lastModule: mapModule(settings.lastModule) };
+    // Keep generated build files excluded if their directory is renamed.
+    if (relative === "build" && destination) nextSettings.ignoredResourcePaths = [...(nextSettings.ignoredResourcePaths ?? []), destination];
+    const proposed = new ProjectSession(project.target, nextSettings);
+    proposed.moduleNames = new Set([...project.moduleNames].map(mapModule).filter(Boolean));
+    const identities = new Set<string>();
+    for (const asset of project.resourceFiles.values()) {
+      const file = mapPath(asset.file);
+      if (!file) continue;
+      const scope = mapModule(asset.module);
+      // A filename or folder rename must preserve the resource's existing ownership.
+      if (resourceScope(proposed, file) !== scope) scopes[file] = scope ?? null;
+      const identity = assetIdentity(file.split("/").pop());
+      const key = `${scope ?? ""}:${identity.type}:${identity.resref}`;
+      if (identities.has(key)) throw new Error(`The operation would create a duplicate resource ${identity.resref}.${identity.ext}.`);
+      identities.add(key);
+    }
+    if (!Object.keys(scopes).length && !settings.resourceScopes) delete nextSettings.resourceScopes;
+    if (!nextSettings.lastModule || !proposed.moduleNames.has(nextSettings.lastModule)) {
+      nextSettings.lastModule = [...proposed.moduleNames][0];
+    }
+    const moduleDocument = module && renamedModule ? await readModuleDocument(project, module) : undefined;
+    let moved = false;
+    try {
+      if (destination) {
+        await renameProjectEntry(project.target, relative, newName);
+        moved = true;
+        if (moduleDocument) await writeJson(project.target, destination, { ...moduleDocument, name: renamedModule });
+        await refreshResourceIndex(proposed);
+      }
+      await writeJson(project.target, PROJECT_FILE, nextSettings);
+      if (!destination) await deleteProjectEntry(project.target, relative);
+    } catch (error) {
+      if (moved) {
+        if (moduleDocument) await writeJson(project.target, destination, moduleDocument);
+        await renameProjectEntry(project.target, destination, basename);
+      }
+      await writeJson(project.target, PROJECT_FILE, settings);
+      throw error;
+    }
+    project.settings = nextSettings;
+    const state = useForgeStore.getState();
+    const open = state.openModule?.name;
+    const affected = [...project.resourceFiles.values()].filter(asset => withinPath(asset.file, relative));
+    const selected = state.selection;
+    const data = selected?.data as { projectResourcePath?: string; projectFile?: boolean; path?: string } | undefined;
+    const selectedPath = data?.projectResourcePath ?? (data?.projectFile ? data.path : undefined);
+    const affectedSelection = selectedPath && withinPath(selectedPath, relative) || affected.some(asset =>
+      selected?.id === `${asset.module ? "module" : "project"}-asset:${asset.resref}.${asset.ext}` ||
+      (asset.module && selected?.id === `module-dlg:${asset.resref}`));
+    if (affectedSelection) state.clearSelection();
+    try {
+      await reloadProjectAssets(project);
+      if (open && (module === open || affected.some(asset => !asset.module || asset.module === open))) {
+        const next = mapModule(open) ?? nextSettings.lastModule;
+        if (next) await selectModule(next);
+        else state.setOpenModule(null);
+      }
+    } finally { refreshProject(); }
   });
 }
 

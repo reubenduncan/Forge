@@ -1,3 +1,6 @@
+import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
+import { FootprintGeometryInspector } from "./FootprintGeometryInspector";
+import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
 import { ProjectSession, readModuleDocument } from "@/apps/forge/project/projectData";
 import { fromProjectGff } from "@/apps/forge/project/gffJson";
 import { isTextResource } from "./textResourceTypes";
@@ -131,6 +134,9 @@ export const Inspector: React.FC = () => {
             <SceneResourceReference key={`resref-${object.uuid}`} object={object} />
             <SceneTransform key={object.uuid} object={object} />
             <RemoveObject object={object} />
+          </Section>}
+          {(object instanceof ForgeTrigger || object instanceof ForgeEncounter) && !playMode && <Section title="Footprint Geometry">
+            <FootprintGeometryInspector key={object.uuid} footprint={object} />
           </Section>}
           <TemplateEditor key={selection.id} selection={selection} schema={schema} />
         </div>

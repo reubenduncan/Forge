@@ -458,7 +458,7 @@ export class TabModuleEditorState extends TabState {
     }
     
     // Show vertex helpers for triggers and encounters
-    if(gameObject instanceof ForgeTrigger || gameObject instanceof ForgeEncounter){
+    if((gameObject instanceof ForgeEncounter || gameObject instanceof ForgeTrigger) && !this.ui3DRenderer.usesSceneNavigation){
       gameObject.showVertexHelpers(true);
     }
     

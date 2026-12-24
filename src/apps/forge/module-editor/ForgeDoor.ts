@@ -396,6 +396,7 @@ export class ForgeDoor extends ForgeGameObject {
     this.modelLoading = false;
     this.processEventListener('onModelChange', [this]);
     this.container.add(this.model);
+    if (this.context?.usesSceneNavigation) this.context.applyWalkmeshVisibility(this.model);
     return this.model;
   }
 

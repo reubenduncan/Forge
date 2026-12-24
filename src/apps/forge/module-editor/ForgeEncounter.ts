@@ -50,12 +50,16 @@ export class ForgeEncounter extends ForgeGameObject {
   // Vertex manipulation helpers
   vertexHelperGeometry = new THREE.BoxGeometry(1, 1, 1, 1, 1);
   vertexHelpersGroup: THREE.Group = new THREE.Group();
+  private vertexOutline = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({
+    color: 0xe3b0ff, depthTest: false, depthWrite: false,
+  }));
   vertexHelpers: THREE.Mesh[] = [];
   vertexHelperSize: number = 0.125;
   selectedVertexIndex: number = -1;
 
   constructor(buffer?: Uint8Array){
     super();
+    this.vertexHelpersGroup.visible = false;
     if(buffer){
       this.loadFromBuffer(buffer);
     }
@@ -230,6 +234,8 @@ export class ForgeEncounter extends ForgeGameObject {
     this.bufferGeometry.setAttribute( 'position', new THREE.Float32BufferAttribute( positions, 3 ) );
     this.bufferGeometry.computeVertexNormals();
     this.bufferGeometry.computeBoundingSphere();
+    this.vertexOutline.geometry.dispose();
+    this.vertexOutline.geometry = new THREE.BufferGeometry().setFromPoints(this.vertices);
   }
 
   async load(){
@@ -240,8 +246,7 @@ export class ForgeEncounter extends ForgeGameObject {
     }
     this.mesh.geometry = this.bufferGeometry;
     
-    // Initialize vertex helpers group
-    this.vertexHelpersGroup.visible = false;
+    // Attach the editing overlay once.
     if(!this.container.children.includes(this.vertexHelpersGroup)){
       this.container.add(this.vertexHelpersGroup);
     }
@@ -253,19 +258,21 @@ export class ForgeEncounter extends ForgeGameObject {
       const helper = this.vertexHelpers.pop();
       if(helper){
         helper.removeFromParent();
-        helper.geometry.dispose();
         (helper.material as THREE.Material).dispose();
       }
     }
     
+    this.vertexOutline.renderOrder = 101;
+    this.vertexHelpersGroup.add(this.vertexOutline);
     // Create helpers for each vertex
     for(let i = 0; i < this.vertices.length; i++){
       const vertex = this.vertices[i];
       const helper = new THREE.Mesh(
         this.vertexHelperGeometry, 
-        new THREE.MeshBasicMaterial({color: 0x000000})
+        new THREE.MeshBasicMaterial({ color: 0xcf8cff, depthTest: false, depthWrite: false })
       );
       
+      helper.renderOrder = 102;
       helper.position.copy(vertex);
       helper.scale.setScalar(this.vertexHelperSize);
       
@@ -279,7 +286,7 @@ export class ForgeEncounter extends ForgeGameObject {
 
   showVertexHelpers(show: boolean = true){
     this.vertexHelpersGroup.visible = show;
-    if(show && this.vertexHelpers.length === 0){
+    if(show && this.vertexHelpers.length !== this.vertices.length){
       this.buildVertexHelpers();
     }
   }
@@ -293,7 +300,7 @@ export class ForgeEncounter extends ForgeGameObject {
       if(i === index){
         material.color.setHex(0xFFFFFF);
       } else {
-        material.color.setHex(0x000000);
+        material.color.setHex(0xcf8cff);
       }
     }
   }
@@ -317,7 +324,7 @@ export class ForgeEncounter extends ForgeGameObject {
 
   update(delta: number = 0){
     // Update vertex positions from helpers
-    if(this.vertexHelpers.length > 0 && this.vertices.length === this.vertexHelpers.length){
+    if(this.vertexHelpersGroup.visible && this.vertexHelpers.length > 0 && this.vertices.length === this.vertexHelpers.length){
       let geometryNeedsUpdate = false;
       
       for(let i = 0; i < this.vertices.length; i++){

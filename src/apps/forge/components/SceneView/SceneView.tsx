@@ -1,3 +1,5 @@
+import { useFootprintGeometryViewport } from "./useFootprintGeometryViewport";
+import { beginFootprintVertexDrag, findFootprint, removeFootprintVertex } from "@/apps/forge/scene/footprintGeometry";
 import { ModuleTreePanel } from "@/apps/forge/components/shell/panels/ModuleTreePanel";
 import { SceneMarkerControls } from "./SceneMarkerControls";
 import { Plane, Raycaster, Vector2, Vector3 } from "three";
@@ -35,7 +37,7 @@ import {
 } from "@/apps/forge/states/tabs/TabModuleEditorState";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
-import { beginTransformEdit, beginVertexEdit, removeSceneObject, rotationAxes, setSceneEntry, syncSceneTransform } from "@/apps/forge/scene/sceneEditing";
+import { beginTransformEdit, removeSceneObject, rotationAxes, setSceneEntry, syncSceneTransform } from "@/apps/forge/scene/sceneEditing";
 import { buildSceneModule } from "@/apps/forge/scene/sceneModule";
 import { startPlay, stopPlay } from "@/apps/forge/scene/playController";
 import { isPreviewMode } from "@/apps/forge/fs/provider";
@@ -180,7 +182,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         const owner = target.userData.forgeGameObject;
         const index = target.userData.vertexIndex;
         if (typeof index === "number" && (owner instanceof ForgeTrigger || owner instanceof ForgeEncounter)) {
-          finish = beginVertexEdit(owner, index);
+          finish = beginFootprintVertexDrag(owner, index);
           return;
         }
       }
@@ -249,6 +251,15 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         event.preventDefault();
         if (key === "y" || event.shiftKey) history.redo();
         else history.undo();
+      } else if (useForgeStore.getState().footprintGeometryEdit && (key === "escape" || key === "delete")) {
+        const state = useForgeStore.getState();
+        const edit = state.footprintGeometryEdit;
+        event.preventDefault();
+        if (key === "escape") state.setFootprintGeometryEdit(null);
+        else {
+          const footprint = findFootprint(controller.module?.area, edit.uuid);
+          if (footprint) removeFootprintVertex(footprint, edit.vertex);
+        }
       } else if (key === "delete" && controller.selectedGameObject?.sourceStruct) {
         event.preventDefault();
         removeSceneObject(controller.selectedGameObject);
@@ -331,6 +342,9 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
       }
     }
   }, [selection, preview, controller]);
+
+  const editingFootprint = useFootprintGeometryViewport(controller, active && !preview && !playMode && !building);
+  useEffect(() => { if (editingFootprint) setPlacingEntry(false); }, [editingFootprint]);
 
   // Enter/exit play-test. Mounts the real engine into the play viewport and
   // pauses the editor renderer while playing (skipped in preview).
@@ -482,7 +496,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         </Button>
 
         <Button size="icon-sm" variant={placingEntry ? "secondary" : "ghost"}
-          disabled={!moduleData || playMode || building}
+          disabled={!moduleData || playMode || building || !!editingFootprint}
           aria-label="Place module entry point" aria-pressed={placingEntry}
           title="Click a walkmesh to place the module entry point"
           onClick={() => { setSceneError(null); setPlacingEntry(!placingEntry); }}>
@@ -498,8 +512,8 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
                 <Button
                   size="icon-sm"
                   variant={controlMode === t.mode ? "secondary" : "ghost"}
-                  disabled={t.mode === TabModuleEditorControlMode.ROTATE_CONTROL &&
-                    (!controller.selectedGameObject || !rotationAxes(controller.selectedGameObject).length)}
+                  disabled={!!editingFootprint || (t.mode === TabModuleEditorControlMode.ROTATE_CONTROL &&
+                    (!controller.selectedGameObject || !rotationAxes(controller.selectedGameObject).length))}
                   onClick={() => controller.setControlMode(t.mode)}
                 >
                   <Icon />
@@ -541,8 +555,11 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
           event.dataTransfer.dropEffect = "copy";
         }}
         onDrop={dropAsset}
+        onContextMenu={event => {
+          if (editingFootprint && event.target === controller.ui3DRenderer.canvas) event.preventDefault();
+        }}
         onClick={event => {
-          if (!placingEntry || !controller.module?.area || event.target !== controller.ui3DRenderer.canvas) return;
+          if (editingFootprint || !placingEntry || !controller.module?.area || event.target !== controller.ui3DRenderer.canvas) return;
           const { point, onWalkmesh } = viewportPoint(event.clientX, event.clientY);
           if (!onWalkmesh) {
             setSceneError("Click a walkable surface to place the entry point.");
@@ -555,6 +572,9 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         }}>
         <UI3DRendererView context={controller.ui3DRenderer} />
         <ModuleTreePanel />
+        {editingFootprint && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-background p-2 text-xs">
+          Click a point to move it, click an edge to add one, or right-click a point to remove it.
+        </div>}
         {placingEntry && !sceneError && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-background p-2 text-xs">
           Click a walkable surface to place the entry point.
         </div>}

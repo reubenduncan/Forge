@@ -418,6 +418,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.model = new KotOR.OdysseyModel3D();
     }
     this.container.add(this.model);
+    if (this.context?.usesSceneNavigation) this.context.applyWalkmeshVisibility(this.model);
 
     // this.updateCameraFocus();
 
@@ -450,6 +451,7 @@ export class ForgeCreature extends ForgeGameObject {
         editorMode: true
       });
       this.model.attachHead(head);
+      if (this.context?.usesSceneNavigation) this.context.applyWalkmeshVisibility(head);
 
       // this.updateCameraFocus();
     }

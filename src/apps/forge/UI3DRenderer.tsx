@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MODULE_COMPONENT_ICONS } from "@/apps/forge/module/componentIcons";
-import { readSceneMarkerSettings, type SceneMarkerType } from "@/apps/forge/scene/sceneMarkerSettings";
+import { readSceneMarkerSettings, writeSceneMarkerSettings, type SceneMarkerType } from "@/apps/forge/scene/sceneMarkerSettings";
 import { SceneGraphTreeViewManager } from "@/apps/forge/managers/SceneGraphTreeViewManager";
 import { EventListenerModel } from "@/apps/forge/EventListenerModel";
 import * as KotOR from "@/apps/forge/KotOR";
@@ -25,7 +25,7 @@ export enum CameraView {
 }
 
 export type UI3DRendererEventListenerTypes =
-  'onBeforeRender'|'onAfterRender'|'onCreate'|'onDispose'|'onResize'|'onCanvasAttached'|'onSelect'|'onMouseDown'|'onMouseUp'|'onMouseMove'|'onMouseWheel'|'onKeyDown'|'onKeyUp';
+  'onBeforeRender'|'onAfterRender'|'onCreate'|'onDispose'|'onResize'|'onCanvasAttached'|'onSelect'|'onMouseDown'|'onMouseUp'|'onMouseMove'|'onMouseWheel'|'onKeyDown'|'onKeyUp'|'onWalkmeshVisibilityChanged';
 
 export interface UI3DRendererEventListeners {
   onBeforeRender: Function[],
@@ -41,6 +41,7 @@ export interface UI3DRendererEventListeners {
   onMouseWheel: Function[],
   onKeyDown: Function[],
   onKeyUp: Function[],
+  onWalkmeshVisibilityChanged: Function[],
   
 }
 
@@ -364,6 +365,8 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   private sceneNavigation = false;
+  get usesSceneNavigation() { return this.sceneNavigation; }
+  sceneGeometryClick?: (event: MouseEvent) => boolean;
   private sceneMarkerTextures = new Map<SceneMarkerType, THREE.CanvasTexture>();
   private sceneMarkerVisibility = readSceneMarkerSettings();
 
@@ -377,14 +380,56 @@ export class UI3DRenderer extends EventListenerModel {
     const group = this.group[type === "room" ? GroupType.ROOMS : type];
     for (const container of group?.children ?? []) {
       for (const child of container.children) {
-        if (child.userData.sceneMarker) child.visible = visible;
+        if (child.userData.sceneMarker || (type === "trigger" && child.userData.triggerFootprint)) {
+          child.visible = visible;
+        }
       }
     }
+  }
+
+  getWalkmeshVisibility() {
+    return this.sceneNavigation ? this.sceneMarkerVisibility.walkmesh : this.visibilityState[ObjectType.WALKMESH];
+  }
+
+  setWalkmeshVisibility(visible: boolean) {
+    this.visibilityState[ObjectType.WALKMESH] = visible;
+    if (this.sceneNavigation) {
+      this.sceneMarkerVisibility.walkmesh = visible;
+      writeSceneMarkerSettings({ ...readSceneMarkerSettings(), walkmesh: visible });
+      for (const group of this.selectable.children) {
+        for (const object of group.children) this.applyWalkmeshVisibility(object);
+      }
+      this.processEventListener("onWalkmeshVisibilityChanged", [visible]);
+    } else {
+      for (const object of this.group.rooms.children) this.applyWalkmeshVisibility(object);
+    }
+  }
+
+  applyWalkmeshVisibility(object: THREE.Object3D) {
+    const visible = this.getWalkmeshVisibility();
+    const walkmesh = object.userData.forgeGameObject?.walkmesh ??
+      (object instanceof KotOR.OdysseyModel3D ? object.wok : undefined);
+    if (walkmesh?.mesh) {
+      walkmesh.mesh.visible = visible;
+      if (walkmesh.material) walkmesh.material.visible = visible;
+    }
+    if (!this.sceneNavigation) return;
+    // Rooms with a WOK already have the standalone walkmesh to display.
+    const aabb = KotOR.OdysseyModelNodeType.AABB;
+    object.traverse(node => {
+      const type = node.userData.odysseyModelNode?.nodeType ?? 0;
+      if ((type & aabb) === aabb) node.visible = visible && !walkmesh?.mesh;
+    });
   }
 
   private addSceneMarker(object: THREE.Object3D, group: GroupType) {
     const ownObject = object.userData.forgeGameObject as ForgeGameObject | undefined;
     const type = (group === GroupType.ROOMS ? "room" : group) as SceneMarkerType;
+    if (this.sceneNavigation && type === "trigger") {
+      for (const child of object.children) {
+        if (child.userData.triggerFootprint) child.visible = this.sceneMarkerVisibility.trigger;
+      }
+    }
     const Icon = MODULE_COMPONENT_ICONS[type];
     if (!this.sceneNavigation || !Icon || ownObject?.container !== object ||
         object.children.some(child => child.userData.sceneMarker)) return;
@@ -828,6 +873,7 @@ export class UI3DRenderer extends EventListenerModel {
   pointerDownX: number = 0;
   pointerDownY: number = 0;
   pointerDownButton: number = 0;
+  private pointerDownOnTransform = false;
 
   onMouseDown(event: MouseEvent) {
     this.processEventListener('onMouseDown', [event]);
@@ -849,6 +895,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.pointerDownX = event.pageX;
     this.pointerDownY = event.pageY;
     this.pointerDownButton = event.which;
+    this.pointerDownOnTransform = this.transformControlsDragging;
   }
 
   private pickSceneNode(clientX: number, clientY: number) {
@@ -880,12 +927,15 @@ export class UI3DRenderer extends EventListenerModel {
 
     // Select on click-up only: if the pointer barely moved since mouse-down it's
     // a click → run object picking; if it moved (a drag/orbit) leave selection.
-    if(this.pointerDownButton === KotOR.MouseState.LEFT && !this.transformControlsDragging && this.canvas){
+    if((this.pointerDownButton === KotOR.MouseState.LEFT || this.pointerDownButton === KotOR.MouseState.RIGHT) && !this.transformControlsDragging && !this.pointerDownOnTransform && event.target === this.canvas){
       const dx = event.pageX - this.pointerDownX;
       const dy = event.pageY - this.pointerDownY;
       const CLICK_THRESHOLD = 5;
       if((dx * dx + dy * dy) <= (CLICK_THRESHOLD * CLICK_THRESHOLD)){
-        this.selectObject(this.pickSceneNode(event.clientX, event.clientY), this.sceneNavigation && event.detail === 2);
+        const handled = this.sceneGeometryClick?.(event);
+        if (!handled && this.pointerDownButton === KotOR.MouseState.LEFT) {
+          this.selectObject(this.pickSceneNode(event.clientX, event.clientY), this.sceneNavigation && event.detail === 2);
+        }
       }
     }
 
@@ -920,11 +970,8 @@ export class UI3DRenderer extends EventListenerModel {
         });
         break;
       case 'walkmesh':
-        this.group.rooms.children.forEach( (child) => {
-          const mesh = child.userData.forgeGameObject?.walkmesh?.mesh;
-          if (mesh) mesh.visible = !this.visibilityState[ObjectType.WALKMESH];
-        });
-        break;
+        this.setWalkmeshVisibility(!this.getWalkmeshVisibility());
+        return;
       case 'creature':
         this.group.creature.children.forEach( (child) => {
           child.visible = !this.visibilityState[ObjectType.CREATURE];
@@ -989,13 +1036,11 @@ export class UI3DRenderer extends EventListenerModel {
 
   addObjectToGroup(object: THREE.Object3D, group: GroupType) {
     this.addSceneMarker(object, group);
+    if (this.sceneNavigation || group === GroupType.ROOMS) this.applyWalkmeshVisibility(object);
     switch(group) {
       case GroupType.ROOMS:
         this.group[GroupType.ROOMS].add(object);
         object.visible = this.visibilityState[ObjectType.ROOM];
-        if(object instanceof KotOR.OdysseyModel3D){
-          (object.wok.mesh.material as THREE.Material).visible = this.visibilityState[ObjectType.WALKMESH];
-        }
         break;
       case GroupType.LIGHT_HELPERS:
         this.group[GroupType.LIGHT_HELPERS].add(object);

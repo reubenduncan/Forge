@@ -126,40 +126,6 @@ export function beginTransformEdit(object: ForgeGameObject, mode: "translate" | 
   };
 }
 
-export function beginVertexEdit(object: ForgeTrigger | ForgeEncounter, index: number) {
-  const session = ModuleSession.current;
-  const point = object.sourceStruct?.getFieldByLabel("Geometry")?.childStructs[index];
-  if (!point || !session || session.payload.git !== object.area.git || !object.vertices[index]) return undefined;
-  const before = object.vertices[index].clone();
-  const apply = (position: Vector3) => {
-    const helper = object.vertexHelpers[index];
-    if (helper) {
-      helper.position.copy(position);
-      object.updateVertexFromHelper(index, helper);
-    } else {
-      object.vertices[index].copy(position);
-      void object.load();
-    }
-    for (const axis of ["x", "y", "z"] as const) {
-      const label = axis.toUpperCase();
-      const field = object instanceof ForgeEncounter ? point.getFieldByLabel(label) : undefined;
-      (field ?? point.getFieldByLabel("Point" + label)).setValue(position[axis]);
-    }
-    object.updateBoundingBox();
-  };
-  return () => {
-    if (ModuleSession.current !== session) return;
-    const after = object.vertexHelpers[index]?.position.clone();
-    if (!after || before.equals(after)) return;
-    apply(after);
-    session.history.record({
-      label: `Move vertex ${index + 1} · ${object.getEditorName()}`,
-      undo: () => apply(before),
-      redo: () => apply(after),
-    });
-  };
-}
-
 export function refreshComponents(session: ModuleSession) {
   session.data.components = readModuleComponents(session.payload.are, session.payload.git);
   useForgeStore.getState().setModuleData({ ...session.data });
@@ -370,7 +336,8 @@ export async function addSceneObject(type: PlacementType, resref = "", options: 
     else instance.setTemplateResRef(resref, resourceType);
     object = instance;
     if (object instanceof ForgeTrigger || object instanceof ForgeEncounter) {
-      object.vertices = [new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0)];
+      const z = object instanceof ForgeTrigger ? 0.01 : 0;
+      object.vertices = [new Vector3(-1, -1, z), new Vector3(1, -1, z), new Vector3(1, 1, z), new Vector3(-1, 1, z)];
     }
     struct = instance.getGITInstance();
     // The game's GIT stores these positions under the long labels.
@@ -554,7 +521,7 @@ export function updateSceneTemplate(object: ForgeGameObject) {
       peer.loadFromBlueprint();
       peer.templateResRef = resref;
       if (peer instanceof ForgeTrigger || peer instanceof ForgeEncounter) {
-        peer.showVertexHelpers(false);
+        peer.showVertexHelpers(useForgeStore.getState().footprintGeometryEdit?.uuid === peer.uuid);
       } else {
         await peer.load();
       }

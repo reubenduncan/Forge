@@ -73,6 +73,7 @@ export class ForgeRoom extends ForgeGameObject {
     if (refreshOverride) this.geometryAssets = await loadOverrideRoom(this.roomName);
     await this.loadModel(this.roomName);
     await this.loadWalkmesh(this.roomName);
+    this.context?.applyWalkmeshVisibility(this.container);
     this.updateBoundingBox();
   }
 
@@ -125,6 +126,11 @@ export class ForgeRoom extends ForgeGameObject {
       this.walkmesh.name = resRef;
       this.walkmesh.mesh.position.copy(this.walkmeshOrigin).negate();
       this.walkmesh.mesh.visible = false;
+      if (this.context?.usesSceneNavigation) {
+        this.walkmesh.material.transparent = true;
+        this.walkmesh.material.opacity = 0.5;
+        this.walkmesh.material.depthWrite = false;
+      }
       this.walkmesh.mesh.raycast = () => {};
       this.container.add(this.walkmesh.mesh);
       if(this.model){

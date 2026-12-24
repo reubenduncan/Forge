@@ -22,6 +22,8 @@ export const ScenePanel: React.FC = () => {
   const openModule = useForgeStore(state => state.openModule);
   const moduleData = useForgeStore(state => state.moduleData);
   const playMode = useForgeStore(state => state.playMode);
+  const geometryFootprint = useForgeStore(state => state.footprintGeometryEdit?.uuid);
+  useEffect(() => { if (geometryFootprint) setTab("viewport"); }, [geometryFootprint]);
 
   const open = (dialogue: DialogueSource) => {
     setSource(dialogue);

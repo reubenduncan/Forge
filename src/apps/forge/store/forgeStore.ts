@@ -93,6 +93,9 @@ export interface ForgeStore {
   setSelection: (selection: ForgeSelection | null) => void;
   clearSelection: () => void;
 
+  footprintGeometryEdit: { uuid: string; vertex: number } | null;
+  setFootprintGeometryEdit: (edit: ForgeStore["footprintGeometryEdit"]) => void;
+
   // --- Play-test mode ---
   playMode: boolean;
   setPlayMode: (playing: boolean) => void;
@@ -121,16 +124,20 @@ export const useForgeStore = create<ForgeStore>((set) => ({
 
   openModule: null,
   setOpenModule: (openModule) =>
-    set({ openModule, selection: null, moduleData: null }),
+    set({ openModule, selection: null, moduleData: null, footprintGeometryEdit: null }),
 
   moduleData: null,
   setModuleData: (moduleData) => set({ moduleData }),
 
   selection: null,
-  setSelection: (selection) => set({ selection }),
-  clearSelection: () => set({ selection: null }),
+  setSelection: (selection) => set(state => ({
+    selection, footprintGeometryEdit: state.selection?.id === selection?.id ? state.footprintGeometryEdit : null,
+  })),
+  clearSelection: () => set({ selection: null, footprintGeometryEdit: null }),
+  footprintGeometryEdit: null,
+  setFootprintGeometryEdit: (footprintGeometryEdit) => set({ footprintGeometryEdit }),
 
   playMode: false,
-  setPlayMode: (playMode) => set({ playMode }),
-  togglePlay: () => set((s) => ({ playMode: !s.playMode })),
+  setPlayMode: (playMode) => set({ playMode, footprintGeometryEdit: null }),
+  togglePlay: () => set((s) => ({ playMode: !s.playMode, footprintGeometryEdit: null })),
 }));

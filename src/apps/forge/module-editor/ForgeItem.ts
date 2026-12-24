@@ -234,6 +234,7 @@ export class ForgeItem extends ForgeGameObject {
       this.model = model;
       if(this.context && this.context.scene){
         this.context.scene.add(this.model);
+        if (this.context?.usesSceneNavigation) this.context.applyWalkmeshVisibility(this.model);
       }
       this.modelLoading = false;
       this.processEventListener('onModelChange', [this]);

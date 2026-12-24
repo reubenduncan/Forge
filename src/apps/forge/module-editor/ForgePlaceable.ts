@@ -406,6 +406,7 @@ export class ForgePlaceable extends ForgeGameObject {
       });
       this.model = model;
       this.container.add(this.model);
+      if (this.context?.usesSceneNavigation) this.context.applyWalkmeshVisibility(this.model);
       return this.model;
     }catch(e){
       this.model = new KotOR.OdysseyModel3D();

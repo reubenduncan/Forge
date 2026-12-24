@@ -148,7 +148,9 @@ export async function assignSceneTemplate(object: ForgeGameObject, resref: strin
     if (object instanceof ForgeStore) object.resref = name;
     object.position.copy(position);
     object.quaternion.copy(orientation);
-    if (object instanceof ForgeTrigger || object instanceof ForgeEncounter) object.showVertexHelpers(false);
+    if (object instanceof ForgeTrigger || object instanceof ForgeEncounter) {
+      object.showVertexHelpers(useForgeStore.getState().footprintGeometryEdit?.uuid === object.uuid);
+    }
     else {
       const reload = (templateAssignments.get(object) ?? Promise.resolve()).then(async () => {
         if (ModuleSession.current !== session || object.templateResRef !== name) return;

@@ -39,7 +39,7 @@ const TYPE_LABEL: Record<ComponentType, string> = {
 
 function labelFor(type: ComponentType, inst: RawInstance, index: number): string {
   if (type === "camera") return `Camera ${inst.cameraId ?? index}`;
-  return inst.tag?.trim() || inst.resref?.trim() || `${TYPE_LABEL[type]} ${index + 1}`;
+  return inst.resref?.trim() || `${TYPE_LABEL[type]} ${index + 1}`;
 }
 
 /** Builds the flat component list for the module tree from raw GIT/ARE lists. */

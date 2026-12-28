@@ -52,7 +52,7 @@ const GroupNode: React.FC<{ group: ComponentGroup }> = ({ group }) => {
               <div
                 className={cn(ROW, selected && "bg-accent text-accent-foreground")}
                 style={{ paddingLeft: 44 }}
-                title={item.resref || item.tag || item.label}
+                title={item.label}
                 onClick={() =>
                   setSelection({
                     kind: group.selectionKind,

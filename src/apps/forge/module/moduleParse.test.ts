@@ -15,17 +15,17 @@ describe("buildComponents", () => {
     expect(room.type).toBe("room");
     expect(room.label).toBe("m01aa_01a");
 
-    // tag preferred over resref
-    expect(components.find((c) => c.id === "creature:0")!.label).toBe("DROID");
-    // resref fallback when no tag
+    // ResRef is used even when a tag is present
+    expect(components.find((c) => c.id === "creature:0")!.label).toBe("c_drd");
+    // ResRef is used without a tag too
     expect(components.find((c) => c.id === "creature:1")!.label).toBe("c_thug");
-    // door uses tag
-    expect(components.find((c) => c.id === "door:0")!.label).toBe("door01");
+    // A missing ResRef gets a numbered label
+    expect(components.find((c) => c.id === "door:0")!.label).toBe("Door 1");
     // camera uses cameraId
     expect(components.find((c) => c.id === "camera:0")!.label).toBe("Camera 5");
   });
 
-  it("falls back to a numbered label when no tag/resref", () => {
+  it("falls back to a numbered label when no ResRef exists", () => {
     const components = buildComponents({ placeable: [{}, {}] });
     expect(components.map((c) => c.label)).toEqual(["Placeable 1", "Placeable 2"]);
   });

@@ -31,7 +31,7 @@ function readInstances(git: any, label: string, isCamera = false): RawInstance[]
         out.push({ cameraId: id != null ? Number(id) : undefined });
       } else {
         out.push({
-          resref: strField(s, "TemplateResRef") ?? strField(s, "ResRef"),
+          resref: strField(s, "TemplateResRef")?.trim() || strField(s, "ResRef"),
           tag: strField(s, "Tag"),
         });
       }

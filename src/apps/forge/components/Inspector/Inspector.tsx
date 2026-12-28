@@ -7,7 +7,7 @@ import { isTextResource } from "./textResourceTypes";
 import { useUnsavedInspectorText } from "./TextResourceInspector";
 import { ResourcePreview, supportsResourcePreview } from "./ResourcePreview";
 import { readSelectedResource, selectionResource } from "@/apps/forge/fs/selectedResource";
-import { SceneResourceReference } from "./SceneResourceReference";
+import { sceneResourceField } from "@/apps/forge/scene/sceneResourceRename";
 import { RoomGeometry } from "./RoomGeometry";
 import React, { useEffect, useReducer, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, Box, Image, Layers, Users, DoorOpen, Package, Swords, Volume2, Store, AlertTriangle, MapPin, Loader2 } from "lucide-react";
@@ -112,6 +112,7 @@ export const Inspector: React.FC = () => {
   const object = instance?.type && typeof instance.index === "number"
     ? sceneObject(instance.type, instance.index)
     : undefined;
+  const resourceReference = object && sceneResourceField(object)?.getValue();
   const canEditModule = !!session?.payload?.git && !playMode;
 
   if (schema) {
@@ -131,7 +132,7 @@ export const Inspector: React.FC = () => {
         <Header icon={icon} title={selection.label || selection.id} subtitle={schema.label} />
         <div className="flex-1 overflow-auto">
           {object && !playMode && <Section title="Transform">
-            <SceneResourceReference key={`resref-${object.uuid}`} object={object} />
+            {resourceReference && <Prop label="Resource Reference" value={resourceReference} />}
             <SceneTransform key={object.uuid} object={object} />
             <RemoveObject object={object} />
           </Section>}
@@ -201,7 +202,7 @@ export const Inspector: React.FC = () => {
       <div className="h-full overflow-auto forge-scroll">
         <Header icon={<Box className="h-4 w-4" />} title={selection.label || selection.id} subtitle={type} />
         {object && !playMode && <Section title="Transform">
-          <SceneResourceReference key={`resref-${object.uuid}`} object={object} />
+          {resourceReference && <Prop label="Resource Reference" value={resourceReference} />}
           <SceneTransform key={object.uuid} object={object} />
           <RemoveObject object={object} />
         </Section>}

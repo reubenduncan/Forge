@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import { chooseProject, newProjectModule, importProjectModule, saveProjectScene, buildProject } from "@/apps/forge/project/projectWorkflow";
 import { compileSceneScripts } from "@/apps/forge/module/compileSceneScripts";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/apps/forge/ui/dialog";
@@ -38,7 +39,7 @@ export const ForgeMenuBar: React.FC = () => {
     try {
       setCompileResult(await compileSceneScripts());
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : String(error));
+      showToast(error, { kind: "error" });
     } finally {
       setCompiling(false);
     }
@@ -49,9 +50,9 @@ export const ForgeMenuBar: React.FC = () => {
     setExporting(true);
     try {
       const result = await action();
-      if (message && result !== false) window.alert(message);
+      if (message && result !== false) showToast(message, { kind: "success" });
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : String(error));
+      showToast(error, { kind: "error" });
     } finally {
       setExporting(false);
     }

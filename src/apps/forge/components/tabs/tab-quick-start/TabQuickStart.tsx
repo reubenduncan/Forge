@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import React, { useState, useCallback, memo } from "react";
 import { BaseTabProps } from "@/apps/forge/interfaces/BaseTabProps";
 import { Project } from "@/apps/forge/Project";
@@ -73,7 +74,7 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
         } else {
           // Project failed to load, remove from recent list
           ForgeState.removeRecentProject(recentProject);
-          alert('Failed to open project. It may have been moved or deleted.');
+          showToast('Failed to open project. It may have been moved or deleted.', { kind: "error" });
         }
       } else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
         // For browser, try to restore the handle from storage
@@ -122,7 +123,7 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
       ForgeState.loaderHide();
       // Remove invalid project from recent list
       await ForgeState.removeRecentProject(recentProject);
-      alert('Failed to open project. It may have been moved or deleted.');
+      showToast('Failed to open project. It may have been moved or deleted.', { kind: "error" });
     }
   }, []);
 

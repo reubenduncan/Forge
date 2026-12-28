@@ -3,6 +3,10 @@ import * as fs from "fs";
 
 const query = new URLSearchParams(window.location.search);
 
+ipcRenderer.on('launch-error', (_event, message: string) => {
+  if (typeof message === 'string') window.dispatchEvent(new CustomEvent('kotor-launch-error', { detail: message }));
+});
+
 contextBridge.exposeInMainWorld(
   'dialog', 
   {

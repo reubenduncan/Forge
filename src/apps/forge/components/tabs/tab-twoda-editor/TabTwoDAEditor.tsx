@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import React, { useCallback, useRef, useState } from "react"
 import { BaseTabProps } from "@/apps/forge/interfaces/BaseTabProps"
 
@@ -74,7 +75,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
       try {
         tab.importFromCSV(text);
       } catch (error) {
-        window.alert(error instanceof Error ? error.message : String(error));
+        showToast(error, { kind: "error" });
       }
     };
     reader.readAsText(file);

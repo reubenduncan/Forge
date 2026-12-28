@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import { saveGlobalAsset } from "@/apps/forge/project/projectWorkflow";
 import { ProjectSession, findResourceFile } from "@/apps/forge/project/projectData";
 import { ForgeCreature } from "@/apps/forge/module-editor/ForgeCreature";
@@ -505,7 +506,7 @@ export function updateSceneTemplate(object: ForgeGameObject) {
   const { templateResRef: resref, templateResType: type, blueprint: gff, area } = object;
   const project = ProjectSession.current;
   if (project && findResourceFile(project, resref, type) && !findResourceFile(project, resref, type, session.data.name)) {
-    void saveGlobalAsset(resref, type, gff.getExportBuffer()).catch(error => window.alert(String(error)));
+    void saveGlobalAsset(resref, type, gff.getExportBuffer()).catch(error => showToast(error, { kind: "error" }));
   } else {
     session.editedResources.set(resourceKey(resref, type), { resref, type, gff });
     session.revision++;

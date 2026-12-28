@@ -174,13 +174,8 @@ export class WindowManager {
         //Attempt to find wine so we can run the exe
         exec(`which wine`, (error) => {
           if(error){
-            dialog.showMessageBoxSync({
-              type: 'error',
-              title: 'Error',
-              message: 'Wine not found!',
-              buttons: ['Ok']
-            });
             WindowManager.showLauncher();
+            WindowManager.launcherWindow.send('launch-error', 'Wine is required to launch the game on Linux.');
           }else{
             //Attempt to launch with wine
             exec(`cd ${cwd.dir} && wine ./${cwd.base}`, (error, stdout, stderr) => {

@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import { EditorFile } from "@/apps/forge/EditorFile";
 import { DeepObject } from "@/utility/DeepObject";
 import { ForgeState } from "@/apps/forge/states/ForgeState";
@@ -179,7 +180,7 @@ export class Project {
       return true;
     }catch(e){
       console.error('Project.loadSettings: Failed to load settings file', e);
-      alert('Project.loadSettings: Failed to load settings file');
+      showToast('Project.loadSettings: Failed to load settings file', { kind: "error" });
       this.settings = DeepObject.Merge(defaults, {});
       return false;
     }
@@ -218,7 +219,7 @@ export class Project {
       }
     }catch(e){
       console.error(e);
-      alert('Project Open Failed');
+      showToast('Project Open Failed', { kind: "error" });
     }
 
   }

@@ -1,4 +1,5 @@
-import React from "react";
+import { showToast } from "@/apps/common/notifications/toast";
+import React, { useState } from "react";
 import { KotORModal } from "@/apps/game/components/modal/modal";
 import { useApp } from "@/apps/game/context/AppContext";
 import { EULA_VERSION, EULA } from "@/apps/game/eula";
@@ -8,9 +9,17 @@ export const ModalEULA = () => {
   const [gameKey] = appContext.gameKey;
   const [showEULAModal] = appContext.showEULAModal;
 
+  const [quitting, setQuitting] = useState(false);
+
   const onCancel = () => {
-    alert('You must accept the Usage Notice to play this game. We are sorry to see you go.');
-    window.close();
+    setQuitting(true);
+    showToast('You must accept the Usage Notice to play this game. We are sorry to see you go.', {
+      dismissLabel: "Quit",
+      onDismiss: () => {
+        window.close();
+        setQuitting(false);
+      },
+    });
   }
 
   const onOk = () => {
@@ -32,6 +41,8 @@ export const ModalEULA = () => {
       title="EULA" 
       show={showEULAModal} 
       className="forge-style-modal eula-modal"
+      enableOk={!quitting}
+      enableCancel={!quitting}
       onCancel={onCancel} 
       onOk={onOk}
     >

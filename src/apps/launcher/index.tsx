@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import React, { useEffect, useMemo, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "@/apps/launcher/app.scss";
@@ -22,6 +23,15 @@ ApplicationProfile.InitEnvironment();
 const App = function() {
   const appContext = useApp();
   const [appReady, setAppReady] = useState<boolean>(false);
+
+  useEffect(() => {
+    const showLaunchError = (event: Event) => {
+      const message = (event as CustomEvent<unknown>).detail;
+      if (typeof message === "string") showToast(message, { kind: "error" });
+    };
+    window.addEventListener("kotor-launch-error", showLaunchError);
+    return () => window.removeEventListener("kotor-launch-error", showLaunchError);
+  }, []);
 
   const [selectedProfileValue, setSelectedProfile] = appContext.selectedProfile;
   const [profileCategoriesValue, setProfilesCategories] = appContext.profileCategories;

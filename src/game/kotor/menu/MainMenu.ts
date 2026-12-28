@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import { AudioLoader } from "@/audio/AudioLoader";
 import { CurrentGame } from "@/engine/CurrentGame";
 import { MenuSaveLoadMode } from "@/enums/gui/MenuSaveLoadMode";
@@ -94,7 +95,7 @@ export class MainMenu extends GameMenu {
             window.close();
             return;
           }
-          alert('To exit the game in your browser, close this tab or window. For the best experience, open the game from the KotOR.js launcher so Exit Game works from the menu.');
+          showToast('To exit the game in your browser, close this tab or window. For the best experience, open the game from the KotOR.js launcher so Exit Game works from the menu.');
         }
       });
 

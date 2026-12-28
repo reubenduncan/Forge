@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import { importProjectModule } from "@/apps/forge/project/projectWorkflow";
 import { canPlaceAsset, dragSceneAsset } from "@/apps/forge/scene/sceneAssetDrop";
 import React, { useEffect, useState } from "react";
@@ -154,7 +155,7 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
   const openModule = () => {
     if (!module) return;
     void importProjectModule(module)
-      .catch(error => window.alert(error instanceof Error ? error.message : String(error)));
+      .catch(error => showToast(error, { kind: "error" }));
   };
   const handleEntryClick = (archiveEntry: ArchiveEntry, inspectorOnly: boolean) => {
     setSelection({

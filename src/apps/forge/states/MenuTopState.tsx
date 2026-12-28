@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import { EditorFile } from "@/apps/forge/EditorFile";
 import { MenuTopItem } from "@/apps/forge/MenuTopItem";
 import { Project } from "@/apps/forge/Project";
@@ -341,7 +342,7 @@ export class MenuTopState {
         if(ForgeState.project instanceof Project){
           ForgeState.project.openModuleEditor();
         }else{
-          alert('Open or start a new project to use this feature');
+          showToast('Open or start a new project to use this feature');
         }
       }
     });
@@ -350,7 +351,7 @@ export class MenuTopState {
       name: 'Compile all NSS',
       onClick: async () => {
         if(!ForgeState.project){
-          alert('Open a project folder first (Project Explorer).');
+          showToast('Open a project folder first (Project Explorer).');
           return;
         }
         ForgeState.loaderShow();

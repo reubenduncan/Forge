@@ -1,3 +1,4 @@
+import { showToast } from "@/apps/common/notifications/toast";
 import * as KotOR from "@/apps/game/KotOR";
 import { Launcher } from "@/apps/launcher/context/Launcher";
 import { ApplicationEnvironment } from "@/enums/ApplicationEnvironment";
@@ -157,7 +158,7 @@ export class AppState {
         AppState.beginGame();
         return;
       }
-      alert('Unable to locate chitin.key in the selected directory. Please try again.');
+      showToast('Unable to locate chitin.key in the selected directory. Please try again.', { kind: "error" });
     }else{
       if(KotOR.ApplicationProfile.directoryHandle){
         const validated = await AppState.validateDirectoryHandle(KotOR.ApplicationProfile.directoryHandle);
@@ -167,7 +168,7 @@ export class AppState {
           AppState.beginGame();
           return;
         }
-        alert('Unable to locate chitin.key in the selected directory. Please try again.');
+        showToast('Unable to locate chitin.key in the selected directory. Please try again.', { kind: "error" });
       }
     }
     AppState.directoryLocated = false;

@@ -1,4 +1,5 @@
-import React from "react";
+import { showToast } from "@/apps/common/notifications/toast";
+import React, { useState } from "react";
 import { KotORModal } from "@/apps/game/components/modal/modal";
 import { useApp } from "@/apps/game/context/AppContext";
 import { ApplicationEnvironment } from "@/apps/game/KotOR";
@@ -9,10 +10,18 @@ export const ModalGrantAccess = () => {
   const [appState] = appContext.appState;
   const [gameKey] = appContext.gameKey;
 
+  const [quitting, setQuitting] = useState(false);
+
   const onCancel = (e: React.MouseEvent<HTMLButtonElement>) => {
     console.log("File System: access denied");
-    alert("You must grant access to your local game directory to continue.");
-    window.close();
+    setQuitting(true);
+    showToast("You must grant access to your local game directory to continue.", {
+      dismissLabel: "Quit",
+      onDismiss: () => {
+        window.close();
+        setQuitting(false);
+      },
+    });
   }
   
   const showBrowserDirectoryPicker = async () => {
@@ -38,7 +47,7 @@ export const ModalGrantAccess = () => {
     }catch(e){
       appState.attachDirectoryPath('');
       console.error(e);
-      alert("Unable to access your local game directory. Please try again.");
+      showToast("Unable to access your local game directory. Please try again.", { kind: "error" });
     }
     return;
   }
@@ -57,7 +66,7 @@ export const ModalGrantAccess = () => {
       const handle = await showBrowserDirectoryPicker();
       if(!handle){
         console.log("File System: access denied");
-        alert("Unable to access your local game directory. Please try again.");
+        showToast("Unable to access your local game directory. Please try again.", { kind: "error" });
         return;
       }
       appState.attachDirectoryHandle(handle);
@@ -69,6 +78,8 @@ export const ModalGrantAccess = () => {
       title="Grant Access" 
       show={true} 
       className="forge-style-modal grant-access-modal"
+      enableOk={!quitting}
+      enableCancel={!quitting}
       onCancel={onCancel} 
       onOk={onOk} 
       cancelText="QUIT" 

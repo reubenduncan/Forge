@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { keyBifIndex, readKeyIndex } from "@/resource/keyIndex";
 import { BinaryReader } from "@/utility/binary/BinaryReader";
 import { BIFObject } from "@/resource/BIFObject";
 import { BIFManager } from "@/managers/BIFManager";
@@ -44,43 +45,11 @@ export class KEYObject {
   async loadFile(file: string){
     const buffer = await GameFileSystem.readFile(file);
 
+    const index = readKeyIndex(buffer);
+    Object.assign(this, index);
+    for (const bif of this.bifs) bif.filename = bif.filename.split("\\").join(path.sep);
     this.reader = new BinaryReader(buffer);
-
-    this.fileType = this.reader.readChars(4);
-    this.FileVersion = this.reader.readChars(4);
-    this.bifCount = this.reader.readUInt32();
-    this.keyCount = this.reader.readUInt32();
-    this.offsetToFileTable = this.reader.readUInt32();
-    this.offsetToKeyTable = this.reader.readUInt32();
-    this.buildYear = this.reader.readUInt32();
-    this.buildDay = this.reader.readUInt32();
-    this.reserved = this.reader.readBytes(32);
-
-    this.bifs = [];
-
-    this.reader.seek(this.offsetToFileTable);
-    for(let i = 0; i < this.bifCount; i++){
-      this.bifs[i] = {
-        fileSize:this.reader.readUInt32(),
-        filenameOffset: this.reader.readUInt32(),
-        filenameSize: this.reader.readUInt16(),
-        drives: this.reader.readUInt16()
-      } as IBIFEntry;
-    }
-
-    for(let i = 0; i < this.bifCount; i++){
-      this.reader.seek(this.bifs[i].filenameOffset);
-      this.bifs[i].filename = this.reader.readChars(this.bifs[i].filenameSize).replace(/\0[\s\S]*$/g,'').toLocaleString().split('\\').join(path.sep);
-    }
-
-    this.reader.seek(this.offsetToKeyTable);
-    for(let i = 0; i < this.keyCount; i++){
-      this.keys[i] = {
-        resRef: this.reader.readChars(16).replace(/\0[\s\S]*$/g,''),
-        resType: this.reader.readUInt16(),
-        resId: this.reader.readUInt32(),
-      } as IKEYEntry;
-    }
+    this.reader.seek(this.offsetToKeyTable + this.keyCount * 22);
 
     this._keyByResIdType = new Map();
     this._keyByRefType = new Map();
@@ -136,7 +105,7 @@ export class KEYObject {
   }
 
   static getBIFIndex( ResID: number = 0 ): number{
-    return (ResID >> 20);
+    return keyBifIndex(ResID);
   }
 
   static getBIFResourceIndex( ResID: number = 0 ): number{

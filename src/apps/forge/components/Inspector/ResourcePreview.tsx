@@ -1,3 +1,6 @@
+import { tpcToTga } from "@/apps/forge/helpers/extractGameTexture";
+import { LipResourceInspector, TalkTableInspector } from "./IndexedResourcePreviews";
+import { KeyResourceInspector } from "./KeyResourceInspector";
 import { TextResourceInspector } from "./TextResourceInspector";
 import { isTextResource } from "./textResourceTypes";
 import React, { useCallback, useEffect, useState } from "react";
@@ -9,7 +12,7 @@ import { TemplateModelPreview } from "./template/TemplateModelPreview";
 
 export function supportsResourcePreview(extension: string, name = "") {
   const ext = extension.toLowerCase();
-  return ["mdl", "mdx", "tga", "wav"].includes(ext) || isTextResource(ext, name);
+  return ["key", "tlk", "lip", "mdl", "mdx", "tga", "tpc", "wav"].includes(ext) || isTextResource(ext, name);
 }
 
 type Preview = { images: string[]; summary: string } | { audio: string };
@@ -22,17 +25,26 @@ function FilePreview({ entry, extension }: { entry: ResourceEntry; extension: st
     let cancelled = false;
     let audioUrl: string | undefined;
     const load = async () => {
-      const bytes = await readSelectedResource(entry);
+      let bytes = await readSelectedResource(entry);
       if (cancelled) return;
       if (!bytes?.length) throw new Error("This resource is empty.");
-      if (extension === "tga") {
+      if (extension === "tpc") {
+        if (bytes.length < 128) throw new Error("Invalid TPC header.");
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const width = view.getUint16(8, true);
+        const height = view.getUint16(10, true);
+        if (!width || !height || width * height > 16777216) throw new Error("Unsupported TPC dimensions.");
+        const tpc = new KotOR.TPCObject({ filename: entry.name, file: bytes, pack: 0 });
+        bytes = tpcToTga(tpc);
+      }
+      if (extension === "tga" || extension === "tpc") {
         if (bytes.length < 18) throw new Error("Invalid TGA header.");
         const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const width = view.getUint16(12, true);
         const height = view.getUint16(14, true);
         if (!width || !height || width * height > 16777216) throw new Error("Unsupported TGA dimensions.");
         const canvases = [new TGALoader().parse(bytes, entry.name)].flat();
-        setPreview({ images: canvases.map(canvas => canvas.toDataURL()), summary: `${width} × ${height}` });
+        setPreview({ images: canvases.map(canvas => canvas.toDataURL()), summary: canvases.length > 1 ? `${canvases[0].width} × ${canvases[0].height} · ${canvases.length} faces` : `${width} × ${height}` });
       } else if (extension === "wav") {
         const audio = await new KotOR.AudioFile(bytes).getPlayableByteStream();
         if (cancelled) return;
@@ -68,6 +80,9 @@ export function ResourcePreview({ entry }: { entry: ResourceEntry }) {
   const extension = entry.ext.toLowerCase();
   const loadModel = useCallback(() => readModelPair(entry), [entry]);
   if (isTextResource(extension, entry.name)) return <TextResourceInspector key={entry.path} entry={entry} />;
+  if (extension === "tlk") return <TalkTableInspector key={entry.path} entry={entry} />;
+  if (extension === "lip") return <LipResourceInspector key={entry.path} entry={entry} />;
+  if (extension === "key") return <KeyResourceInspector key={entry.path} entry={entry} />;
   if (extension === "mdl" || extension === "mdx") {
     return <TemplateModelPreview modelResref={entry.name} loadModel={loadModel} />;
   }

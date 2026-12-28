@@ -8,6 +8,8 @@ import { useUnsavedInspectorText } from "./TextResourceInspector";
 import { ResourcePreview, supportsResourcePreview } from "./ResourcePreview";
 import { readSelectedResource, selectionResource } from "@/apps/forge/fs/selectedResource";
 import { sceneResourceField } from "@/apps/forge/scene/sceneResourceRename";
+import { ForgeCreature } from "@/apps/forge/module-editor/ForgeCreature";
+import { ScriptPreviewInspector } from "./ScriptPreviewInspector";
 import { RoomGeometry } from "./RoomGeometry";
 import React, { useEffect, useReducer, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, Box, Image, Layers, Users, DoorOpen, Package, Swords, Volume2, Store, AlertTriangle, MapPin, Loader2 } from "lucide-react";
@@ -138,6 +140,9 @@ export const Inspector: React.FC = () => {
           </Section>}
           {(object instanceof ForgeTrigger || object instanceof ForgeEncounter) && !playMode && <Section title="Footprint Geometry">
             <FootprintGeometryInspector key={object.uuid} footprint={object} />
+          </Section>}
+          {object instanceof ForgeCreature && !playMode && <Section title="Script Preview">
+            <ScriptPreviewInspector key={object.uuid} creature={object} />
           </Section>}
           <TemplateEditor key={selection.id} selection={selection} schema={schema} />
         </div>

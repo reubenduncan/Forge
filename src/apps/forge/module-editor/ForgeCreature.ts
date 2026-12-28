@@ -753,7 +753,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.textureVar = root.getFieldByLabel('TextureVar').getValue() || 1;
     }
     if(root.hasField('WalkRate')){
-      this.walkRate = root.getFieldByLabel('WalkRate').getValue() || 7;
+      this.walkRate = root.getFieldByLabel('WalkRate').getValue() ?? 7;
     }
     if(root.hasField('Wis')){
       this.wis = root.getFieldByLabel('Wis').getValue() || 10;

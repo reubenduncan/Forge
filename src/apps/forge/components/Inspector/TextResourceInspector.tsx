@@ -3,6 +3,7 @@ import MonacoEditor from "react-monaco-editor";
 import * as KotOR from "@/KotOR";
 import { Button } from "@/apps/forge/ui/button";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
+import { compileInspectorScript } from "@/apps/forge/module/compileInspectorScript";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { ProjectSession, findResourceFile, defaultResourceDirectory } from "@/apps/forge/project/projectData";
 import { saveProjectTextFile } from "@/apps/forge/project/projectWorkflow";
@@ -58,6 +59,7 @@ export function TextResourceInspector({ entry }: { entry: ResourceEntry }) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
+  const [compiling, setCompiling] = useState(false);
   const playMode = useForgeStore(state => state.playMode);
   const busy = useForgeStore(state => state.projectBusy);
   const projectPath = useForgeStore(state => state.projectPath);
@@ -65,6 +67,8 @@ export function TextResourceInspector({ entry }: { entry: ResourceEntry }) {
   const path = projectTextPath(entry, project);
   const compiled = entry.ext.toLowerCase() === "ncs";
   const readOnly = compiled || !path;
+  const memoryScript = !!entry.moduleAsset && !entry.projectResourcePath && !!ModuleSession.current?.data.memoryScene;
+  const canCompile = entry.ext.toLowerCase() === "nss" && (!!path || memoryScript);
   const title = compiled ? "NWScript disassembly" : entry.ext === "nss" ? "NWScript source" : "Text editor";
   const language = textResourceLanguage(entry.ext, entry.name) ?? "plaintext";
   const latest = useRef(0);
@@ -87,6 +91,7 @@ export function TextResourceInspector({ entry }: { entry: ResourceEntry }) {
     setError("");
     setStatus("");
     setSaving(false);
+    setCompiling(false);
     void readSelectedResource(entry).then(bytes => {
       if (!active) return;
       const value = decodeText(bytes, compiled);
@@ -133,8 +138,28 @@ export function TextResourceInspector({ entry }: { entry: ResourceEntry }) {
     });
   };
 
+  const compile = async () => {
+    if (valueRef.current === undefined) return;
+    const revision = latest.current;
+    setCompiling(true);
+    setError("");
+    setStatus("Compiling…");
+    try {
+      const resref = (entry.resRef ?? entry.name.replace(/\.nss$/i, "")).toLowerCase();
+      const output = await compileInspectorScript(valueRef.current, path, resref, memoryScript);
+      if (activeRef.current && revision === latest.current) setStatus(`Compiled ${output}`);
+    } catch (reason) {
+      if (activeRef.current && revision === latest.current) {
+        setError(reason instanceof Error ? reason.message : String(reason));
+        setStatus("");
+      }
+    } finally {
+      if (activeRef.current && revision === latest.current) setCompiling(false);
+    }
+  };
+
   const edit = (value: string) => {
-    if (readOnly || playMode || busy || value === valueRef.current) return;
+    if (readOnly || playMode || busy || compiling || value === valueRef.current) return;
     valueRef.current = value;
     setText(value);
     save(value);
@@ -143,13 +168,17 @@ export function TextResourceInspector({ entry }: { entry: ResourceEntry }) {
   return <section className="flex min-h-0 flex-1 flex-col border-t border-border text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2 p-2">
       <h2 className="font-semibold">{title}</h2>
-      {readOnly ? <span className="text-muted-foreground">Read-only</span> : <>
-        <span className="text-muted-foreground" role="status">{status}</span>
-        <Button type="button" size="sm" variant="outline" disabled={saving || busy || playMode || text === undefined}
+      {readOnly && <span className="text-muted-foreground">Read-only</span>}
+      {status && <span className="text-muted-foreground" role="status">{status}</span>}
+      {!readOnly &&
+        <Button type="button" size="sm" variant="outline" disabled={saving || compiling || busy || playMode || text === undefined}
           onClick={() => save(valueRef.current)}>Save</Button>
-      </>}
+      }
+      {canCompile && <Button type="button" size="sm" variant="outline"
+        disabled={saving || compiling || busy || playMode || text === undefined}
+        onClick={() => void compile()}>Compile</Button>}
     </div>
-    {error && <p className="px-2 pb-2 text-destructive" role="alert">{error}</p>}
+    {error && <p className="whitespace-pre-wrap px-2 pb-2 text-destructive" role="alert">{error}</p>}
     {text === undefined && !error && <p className="p-2 text-muted-foreground" role="status">Loading text…</p>}
     {text !== undefined && <div className="min-h-40 min-w-0 flex-1">
       <MonacoEditor width="100%" height="100%" value={text} onChange={edit} language={language} theme="nwscript-dark"
@@ -157,7 +186,7 @@ export function TextResourceInspector({ entry }: { entry: ResourceEntry }) {
           editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save(valueRef.current));
         }}
         options={{
-          ariaLabel: title, automaticLayout: true, readOnly: readOnly || playMode || busy,
+          ariaLabel: title, automaticLayout: true, readOnly: readOnly || playMode || busy || compiling,
           minimap: { enabled: false }, fontSize: 12, lineNumbersMinChars: 3,
           scrollBeyondLastLine: false, wordWrap: "on",
         }} />

@@ -1,3 +1,4 @@
+import { writePathGraph } from "@/apps/forge/module/pathGraph";
 import React from "react";
 import { TabState } from "@/apps/forge/states/tabs/TabState";
 import { EditorFile } from "@/apps/forge/EditorFile";
@@ -801,35 +802,10 @@ export class TabPTHEditorState extends TabState {
   }
 
   updateFile(){
-    const pth = new KotOR.GFFObject();
-    pth.FileType = 'PTH ';
-    pth.RootNode.type = -1;
-
-    const root = pth.RootNode;
-    if(!root) return;
-
-    const pathConnectionsField = root.addField( new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Path_Conections') );
-    const pathPointsField = root.addField( new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Path_Points') );
-    let connIdx = 0;
-    for(let i = 0, len = this.points.length; i < len; i++){
-      const point = this.points[i];
-      const pathPointStruct = new KotOR.GFFStruct(2);
-      pathPointStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'First_Conection', connIdx ) );
-      pathPointStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'Conections', point.connections.length ) );
-      pathPointStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'X', point.vector.x ) );
-      pathPointStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'Y', point.vector.y ) );
-      pathPointsField?.addChildStruct(pathPointStruct);
-      
-      for(let j = 0; j < point.connections.length; j++){
-        const pathConnectionStruct = new KotOR.GFFStruct(3);
-        const destinationPoint = point.connections[j];
-        const destinationIndex = this.points.indexOf(destinationPoint);
-        pathConnectionStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'Destination', destinationIndex ) );
-        pathConnectionsField?.addChildStruct(pathConnectionStruct);
-        connIdx++;
-      }
-    }
-
-    this.blueprint = pth;
+    this.blueprint = writePathGraph(this.points.map(point => ({
+      x: point.vector.x,
+      y: point.vector.y,
+      connections: point.connections.map(target => this.points.indexOf(target)).filter(index => index >= 0),
+    })));
   }
 }

@@ -122,6 +122,13 @@ export class RealModuleLoader implements ModuleLoader {
     const [are, git] = await Promise.all([readGFF(RT.are, areaName), readGFF(RT.git, areaName)]);
     if (memoryScene && (!ifo || !are || !git)) throw new Error("The archive is missing the module IFO, ARE, or GIT.");
 
+    let pth = are && (await readGFF(RT.pth, are.resref))?.gff;
+    if (!pth && are) {
+      const key = KotOR.KEYManager.Key?.getFileKey(are.resref, RT.pth);
+      const bytes = key && await KotOR.KEYManager.Key.getFileBuffer(key);
+      if (bytes?.length) pth = new KotOR.GFFObject(bytes);
+    }
+
     const data: ModuleData = {
       name,
       memoryScene,
@@ -146,6 +153,7 @@ export class RealModuleLoader implements ModuleLoader {
       ifo: ifo?.gff,
       are: are?.gff,
       git: git?.gff,
+      pth,
     }));
     return data;
   }

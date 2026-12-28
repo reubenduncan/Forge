@@ -1,3 +1,4 @@
+import { writePathGraph } from "./pathGraph";
 import * as KotOR from "@/apps/forge/KotOR";
 import { ForgeArea } from "@/apps/forge/module-editor/ForgeArea";
 import { ForgeModule } from "@/apps/forge/module-editor/ForgeModule";
@@ -23,11 +24,7 @@ export function createSceneSession(areaRef = "untitled") {
   crypto.getRandomValues(module.id);
 
   const ifo = module.exportToIFO();
-  const pth = new KotOR.GFFObject();
-  pth.FileType = "PTH ";
-  for (const label of ["Path_Points", "Path_Conections"]) {
-    pth.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.LIST, label));
-  }
+  const pth = writePathGraph([]);
   return new ModuleSession({
     name: areaRef,
     displayName,

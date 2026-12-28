@@ -1,4 +1,5 @@
 import { SceneHistory } from "@/apps/forge/scene/SceneHistory";
+import type { AreaPathPoint } from "./pathGraph";
 import type { ResourcePart } from "./sceneFolder";
 import type { GFFObject } from "@/resource/GFFObject";
 import type { ModuleData } from "@/apps/forge/module/moduleTypes";
@@ -46,6 +47,7 @@ export class ModuleSession {
   revision = 0;
   history = new SceneHistory(() => { this.revision++; });
   savedRevision = 0;
+  pathGraph?: AreaPathPoint[];
   geometryTextures = new Map<string, { resref: string; type: number; buffer: Uint8Array }>();
   retiredResources = new Set<string>();
   importedResources = new Map<string, ImportedResource>();

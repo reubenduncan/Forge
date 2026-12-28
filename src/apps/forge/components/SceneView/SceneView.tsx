@@ -1,3 +1,5 @@
+import { usePathfindingViewport } from "./usePathfindingViewport";
+import { intersectWalkmesh } from "@/apps/forge/scene/sceneWalkmesh";
 import { useFootprintGeometryViewport } from "./useFootprintGeometryViewport";
 import { beginFootprintVertexDrag, findFootprint, removeFootprintVertex } from "@/apps/forge/scene/footprintGeometry";
 import { SceneMarkerControls } from "./SceneMarkerControls";
@@ -17,6 +19,7 @@ import {
   Magnet,
   MapPin,
   Rotate3d,
+  Route,
   Maximize,
   Loader2,
 } from "lucide-react";
@@ -100,7 +103,8 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
   );
   const [snap, setSnap] = useState(false);
   const [placingEntry, setPlacingEntry] = useState(false);
-  useEffect(() => setPlacingEntry(false), [openModule]);
+  const [pathMode, setPathMode] = useState(false);
+  useEffect(() => { setPlacingEntry(false); setPathMode(false); }, [openModule]);
   const snapEnabled = useRef(false);
   const [building, setBuilding] = useState(false);
   const [sceneError, setSceneError] = useState<string | null>(null);
@@ -108,6 +112,15 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
   const [playError, setPlayError] = useState<string | null>(null);
   const playViewportRef = useRef<HTMLDivElement>(null);
   const preview = isPreviewMode();
+  const editingFootprint = useFootprintGeometryViewport(controller, active && !preview && !playMode && !building);
+  const editingPath = pathMode && active && !preview && !playMode && !building && !editingFootprint && !!controller.module?.area;
+  const pathEditor = usePathfindingViewport(controller, editingPath);
+  useEffect(() => {
+    if (editingFootprint) {
+      setPlacingEntry(false);
+      setPathMode(false);
+    }
+  }, [editingFootprint]);
 
   // Enable the render loop while mounted. We drive the renderer directly rather
   // than controller.show()/hide() because those assume a tab-manager parent.
@@ -250,6 +263,10 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         event.preventDefault();
         if (key === "y" || event.shiftKey) history.redo();
         else history.undo();
+      } else if (editingPath && (key === "escape" || key === "delete")) {
+        event.preventDefault();
+        if (key === "escape") setPathMode(false);
+        else pathEditor.removeSelected();
       } else if (useForgeStore.getState().footprintGeometryEdit && (key === "escape" || key === "delete")) {
         const state = useForgeStore.getState();
         const edit = state.footprintGeometryEdit;
@@ -266,7 +283,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, controller, preview, playMode]);
+  }, [active, controller, preview, playMode, editingPath, pathEditor.removeSelected]);
 
   useEffect(() => {
     if (!active || preview || playMode) return;
@@ -342,8 +359,6 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
     }
   }, [selection, preview, controller]);
 
-  const editingFootprint = useFootprintGeometryViewport(controller, active && !preview && !playMode && !building);
-  useEffect(() => { if (editingFootprint) setPlacingEntry(false); }, [editingFootprint]);
 
   // Enter/exit play-test. Mounts the real engine into the play viewport and
   // pauses the editor renderer while playing (skipped in preview).
@@ -419,31 +434,11 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
       1 - ((clientY - rect.top) / rect.height) * 2,
     ), renderer.camera);
     const ray = raycaster.ray;
-    const point = new Vector3();
-    const localRay = ray.clone();
-    const hit = new Vector3();
-    let nearest = Infinity;
-    for (const room of controller.module.area.rooms) {
-      const offset = room.position.clone().sub(room.walkmeshOrigin);
-      localRay.origin.copy(ray.origin).sub(offset);
-      for (const face of room.walkmesh?.walkableFaces ?? []) {
-        const { a, b, c } = face.triangle;
-        if (!localRay.intersectTriangle(a, b, c, false, hit)) continue;
-        hit.add(offset);
-        const distance = ray.origin.distanceToSquared(hit);
-        if (distance < nearest) {
-          nearest = distance;
-          point.copy(hit);
-        }
-      }
-    }
-    if (!Number.isFinite(nearest)) {
-      const z = renderer.orbitControls.target.z;
-      if (!ray.intersectPlane(new Plane(new Vector3(0, 0, 1), -z), point)) {
-        point.copy(renderer.orbitControls.target);
-      }
-    }
-    return { point, onWalkmesh: Number.isFinite(nearest) };
+    const hit = intersectWalkmesh(ray, controller.module.area.rooms);
+    if (hit) return { point: hit, onWalkmesh: true };
+    const target = renderer.orbitControls.target;
+    const point = ray.intersectPlane(new Plane(new Vector3(0, 0, 1), -target.z), new Vector3());
+    return { point: point ?? target.clone(), onWalkmesh: false };
   };
 
   const dropAsset = (event: React.DragEvent) => {
@@ -495,11 +490,22 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         </Button>
 
         <Button size="icon-sm" variant={placingEntry ? "secondary" : "ghost"}
-          disabled={!moduleData || playMode || building || !!editingFootprint}
+          disabled={!moduleData || playMode || building || !!editingFootprint || editingPath}
           aria-label="Place module entry point" aria-pressed={placingEntry}
           title="Click a walkmesh to place the module entry point"
           onClick={() => { setSceneError(null); setPlacingEntry(!placingEntry); }}>
           <MapPin />
+        </Button>
+
+        <Button size="icon-sm" variant={editingPath ? "secondary" : "ghost"}
+          disabled={!moduleData || playMode || building || !!editingFootprint}
+          aria-label="Edit pathfinding" aria-pressed={!!editingPath} title="Edit area pathfinding"
+          onClick={() => {
+            setSceneError(null);
+            setPlacingEntry(false);
+            setPathMode(!pathMode);
+          }}>
+          <Route />
         </Button>
 
         {/* Transform tools */}
@@ -511,7 +517,7 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
                 <Button
                   size="icon-sm"
                   variant={controlMode === t.mode ? "secondary" : "ghost"}
-                  disabled={!!editingFootprint || (t.mode === TabModuleEditorControlMode.ROTATE_CONTROL &&
+                  disabled={!!editingFootprint || editingPath || (t.mode === TabModuleEditorControlMode.ROTATE_CONTROL &&
                     (!controller.selectedGameObject || !rotationAxes(controller.selectedGameObject).length))}
                   onClick={() => controller.setControlMode(t.mode)}
                 >
@@ -549,13 +555,13 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
       {/* 3D viewport */}
       <div className={cn("relative min-h-0 flex-1", playMode && "hidden")}
         onDragOver={event => {
-          if (!moduleData || building || playMode || !event.dataTransfer.types.includes(SCENE_ASSET_MIME)) return;
+          if (!moduleData || building || playMode || editingPath || !event.dataTransfer.types.includes(SCENE_ASSET_MIME)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
         }}
-        onDrop={dropAsset}
+        onDrop={editingPath ? undefined : dropAsset}
         onContextMenu={event => {
-          if (editingFootprint && event.target === controller.ui3DRenderer.canvas) event.preventDefault();
+          if ((editingFootprint || editingPath) && event.target === controller.ui3DRenderer.canvas) event.preventDefault();
         }}
         onClick={event => {
           if (editingFootprint || !placingEntry || !controller.module?.area || event.target !== controller.ui3DRenderer.canvas) return;
@@ -570,6 +576,17 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
           setPlacingEntry(false);
         }}>
         <UI3DRendererView context={controller.ui3DRenderer} />
+        {editingPath && <div className="absolute bottom-2 left-2 max-w-full rounded bg-background p-2 text-xs">
+          <div className="flex gap-1" role="group" aria-label="Pathfinding tools">
+            <Button size="sm" variant={pathEditor.tool === "add" ? "secondary" : "ghost"}
+              aria-pressed={pathEditor.tool === "add"} onClick={() => pathEditor.setTool("add")}>Add points</Button>
+            <Button size="sm" variant={pathEditor.tool === "link" ? "secondary" : "ghost"}
+              aria-pressed={pathEditor.tool === "link"} onClick={() => pathEditor.setTool("link")}>Connect points</Button>
+            <Button size="sm" variant="ghost" disabled={pathEditor.selection === null}
+              onClick={pathEditor.removeSelected}>Remove point</Button>
+          </div>
+          <div role="status" className="px-2 pt-1">{pathEditor.status}</div>
+        </div>}
         {editingFootprint && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-background p-2 text-xs">
           Click a point to move it, click an edge to add one, or right-click a point to remove it.
         </div>}

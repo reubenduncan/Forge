@@ -1,5 +1,6 @@
-import { ProjectSelector } from "./ProjectSelector";
-import { ProjectFilesPanel } from "./panels/ProjectFilesPanel";
+import { AssetBrowser } from "@/apps/forge/components/Assets/AssetBrowser";
+import { ModuleTreePanel } from "./panels/ModuleTreePanel";
+import { PanelSection } from "./PanelSection";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import React from "react";
 import {
@@ -11,15 +12,14 @@ import { TooltipProvider } from "@/apps/forge/ui/tooltip";
 import { ForgeMenuBar } from "@/apps/forge/components/shell/ForgeMenuBar";
 import { ForgeStatusBar } from "@/apps/forge/components/shell/ForgeStatusBar";
 import { SettingsDialog } from "@/apps/forge/components/shell/SettingsDialog";
-import { FileTreePanel } from "@/apps/forge/components/shell/panels/FileTreePanel";
 import { ScenePanel } from "@/apps/forge/components/shell/panels/ScenePanel";
 import { InspectorPanel } from "@/apps/forge/components/shell/panels/InspectorPanel";
 import forgeIcon from "@/assets/icons/icon.png";
 
 /**
  * The Forge-first three-pane editor shell:
- *   left  = project and game file trees
- *   center = scene view and module hierarchy / play-test viewport
+ *   left  = module hierarchy and asset browser
+ *   center = scene view and play-test viewport
  *   right = inspector
  */
 export const ForgeShell: React.FC = () => {
@@ -40,15 +40,15 @@ export const ForgeShell: React.FC = () => {
         {/* Body: three-pane layout */}
         <div className="min-h-0 flex-1">
           <ResizablePanelGroup direction="horizontal">
-            {/* Left dock: project files and game files */}
+            {/* Left dock: module and assets */}
             <ResizablePanel defaultSize={20} minSize={12}>
               <ResizablePanelGroup direction="vertical">
-                <ResizablePanel defaultSize={55} minSize={12}>
-                  <ProjectFilesPanel />
+                <ResizablePanel defaultSize={40} minSize={12}>
+                  <ModuleTreePanel />
                 </ResizablePanel>
                 <ResizableHandle />
-                <ResizablePanel defaultSize={45} minSize={12}>
-                  <FileTreePanel />
+                <ResizablePanel defaultSize={60} minSize={12}>
+                  <PanelSection title="Assets" bodyClassName="overflow-hidden"><AssetBrowser /></PanelSection>
                 </ResizablePanel>
               </ResizablePanelGroup>
             </ResizablePanel>
@@ -73,7 +73,6 @@ export const ForgeShell: React.FC = () => {
       </div>
 
       <SettingsDialog />
-      <ProjectSelector />
     </TooltipProvider>
   );
 };

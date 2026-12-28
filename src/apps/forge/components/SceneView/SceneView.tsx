@@ -1,6 +1,5 @@
 import { useFootprintGeometryViewport } from "./useFootprintGeometryViewport";
 import { beginFootprintVertexDrag, findFootprint, removeFootprintVertex } from "@/apps/forge/scene/footprintGeometry";
-import { ModuleTreePanel } from "@/apps/forge/components/shell/panels/ModuleTreePanel";
 import { SceneMarkerControls } from "./SceneMarkerControls";
 import { Plane, Raycaster, Vector2, Vector3 } from "three";
 import { ForgeRoom } from "@/apps/forge/module-editor/ForgeRoom";
@@ -571,7 +570,6 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
           setPlacingEntry(false);
         }}>
         <UI3DRendererView context={controller.ui3DRenderer} />
-        <ModuleTreePanel />
         {editingFootprint && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-background p-2 text-xs">
           Click a point to move it, click an edge to add one, or right-click a point to remove it.
         </div>}

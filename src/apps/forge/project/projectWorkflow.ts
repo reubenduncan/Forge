@@ -7,8 +7,8 @@ import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { createSceneSession } from "@/apps/forge/module/newScene";
 import { collectResources, resourceKey, type ModuleResource } from "@/apps/forge/module/moduleExport";
 import { readSceneFolder, isMainResource } from "@/apps/forge/module/sceneFolder";
-import { ProjectSession, PROJECT_FILE, type ProjectSettings, type BuildFormat, type ProjectAsset, listProjectModules, readProjectModule, readModuleDocument, writeProjectModule, readAsset, writeAsset, validResref, assetIdentity, refreshResourceIndex, findResourceFile, defaultResourceDirectory, resourceScope } from "./projectData";
-import { listProjectDirectory, readJson, writeJson, removeProjectFile, writeProjectFile, renameProjectEntry, deleteProjectEntry, validateProjectEntryName } from "./projectDisk";
+import { ProjectSession, PROJECT_FILE, type ProjectSettings, type BuildFormat, type ProjectAsset, listProjectModules, readProjectModule, readModuleDocument, writeProjectModule, readAsset, writeAsset, validResref, assetIdentity, refreshResourceIndex, findResourceFile, defaultResourceDirectory, resourceScope, ignoredResourcePath, projectResourceFilename } from "./projectData";
+import { listProjectDirectory, ensureProjectDirectory, readJson, writeJson, removeProjectFile, writeProjectFile, renameProjectEntry, deleteProjectEntry, validateProjectEntryName } from "./projectDisk";
 
 const pendingGlobalWrites = new WeakMap<ProjectSession, Promise<void>>();
 
@@ -414,7 +414,42 @@ export async function importProjectModule(info: OpenModuleInfo, readArchive = (f
   });
 }
 
-export async function saveGlobalAsset(resref: string, type: number, buffer: Uint8Array) {
+async function requireProjectFolder(project: ProjectSession, folder: string) {
+  if (!folder) return;
+  const parts = folder.split("/");
+  const name = parts.pop();
+  if (!(await listProjectDirectory(project.target, parts.join("/"))).some(entry => entry.directory && entry.name === name)) {
+    throw new Error("The destination folder no longer exists.");
+  }
+}
+
+export async function createProjectFolder(parent: string, name: string) {
+  return busy(async () => {
+    const project = requireProject();
+    validateProjectEntryName(name);
+    await requireProjectFolder(project, parent);
+    if ((await listProjectDirectory(project.target, parent)).some(entry => entry.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error(`An entry named ${name} already exists.`);
+    }
+    await ensureProjectDirectory(project.target, parent ? `${parent}/${name}` : name);
+    refreshProject();
+  });
+}
+
+async function assetDestination(project: ProjectSession, asset: ModuleResource, module: string | undefined, folder: string) {
+  await requireProjectFolder(project, folder);
+  const name = projectResourceFilename(asset);
+  const file = folder ? `${folder}/${name}` : name;
+  if (ignoredResourcePath(project, file) || resourceScope(project, file) !== module) {
+    throw new Error("This folder is outside the selected project resource scope.");
+  }
+  if ((await listProjectDirectory(project.target, folder)).some(entry => entry.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error(`An entry named ${name} already exists.`);
+  }
+  return folder;
+}
+
+export async function saveGlobalAsset(resref: string, type: number, buffer: Uint8Array, folder?: string) {
   const project = requireProject();
   if (!validResref(resref)) throw new Error("Invalid global asset ResRef.");
   resref = resref.toLowerCase();
@@ -425,7 +460,9 @@ export async function saveGlobalAsset(resref: string, type: number, buffer: Uint
     await refreshResourceIndex(project);
     const old = findResourceFile(project, resref, type);
     const asset: ModuleResource = { resref, type, buffer, part: "companion" };
-    const directory = old ? old.file.split("/").slice(0, -1).join("/") : defaultResourceDirectory(project, type);
+    if (folder !== undefined && old) throw new Error("A resource already uses that name and type.");
+    const directory = folder !== undefined ? await assetDestination(project, asset, undefined, folder)
+      : old ? old.file.split("/").slice(0, -1).join("/") : defaultResourceDirectory(project, type);
     const file = await writeAsset(project.target, directory, asset, old?.file.split("/").pop());
     if (old && old.file !== file) await removeProjectFile(project.target, old.file);
     await refreshResourceIndex(project);
@@ -441,8 +478,8 @@ export async function saveGlobalAsset(resref: string, type: number, buffer: Uint
 }
 
 /** Store a reusable asset on disk without instantiating it in the scene. */
-export async function saveProjectAsset(resref: string, type: number, buffer: Uint8Array, module?: string) {
-  if (!module) return saveGlobalAsset(resref, type, buffer);
+export async function saveProjectAsset(resref: string, type: number, buffer: Uint8Array, module?: string, folder?: string) {
+  if (!module) return saveGlobalAsset(resref, type, buffer, folder);
   const project = requireProject();
   if (!validResref(resref)) throw new Error("Invalid asset ResRef.");
   resref = resref.toLowerCase();
@@ -454,7 +491,9 @@ export async function saveProjectAsset(resref: string, type: number, buffer: Uin
     const key = resourceKey(resref, type);
     const old = findResourceFile(project, resref, type, module);
     const asset: ModuleResource = { resref, type, buffer, part: "companion" };
-    const directory = old ? old.file.split("/").slice(0, -1).join("/") : defaultResourceDirectory(project, type, module);
+    if (folder !== undefined && old) throw new Error("A resource already uses that name and type.");
+    const directory = folder !== undefined ? await assetDestination(project, asset, module, folder)
+      : old ? old.file.split("/").slice(0, -1).join("/") : defaultResourceDirectory(project, type, module);
     const file = await writeAsset(project.target, directory, asset, old?.file.split("/").pop());
     if (old && old.file !== file) await removeProjectFile(project.target, old.file);
     await refreshResourceIndex(project);

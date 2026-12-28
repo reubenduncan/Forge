@@ -117,7 +117,7 @@ export function resourceScope(project: ProjectSession, file: string): string | u
   return undefined;
 }
 
-function ignoredResourcePath(project: ProjectSession, file: string) {
+export function ignoredResourcePath(project: ProjectSession, file: string) {
   return ["build", ".git", ...(project.settings.moduleAssetLayout === "type" ? ["models/blender"] : []), ...(project.settings.ignoredResourcePaths ?? [])].some(prefix =>
     file === prefix || file.startsWith(prefix + "/")) ||
     /^modules\/[^/]+\/blender(?:\/|$)/.test(file);

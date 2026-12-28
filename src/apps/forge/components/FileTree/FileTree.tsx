@@ -1,4 +1,5 @@
 import { showToast } from "@/apps/common/notifications/toast";
+import { gameAssetResref, useAssetBranch, useAssetBrowser, type GameAsset } from "@/apps/forge/components/Assets/AssetBrowserContext";
 import { importProjectModule } from "@/apps/forge/project/projectWorkflow";
 import { canPlaceAsset, dragSceneAsset } from "@/apps/forge/scene/sceneAssetDrop";
 import React, { useEffect, useState } from "react";
@@ -29,33 +30,36 @@ interface NodeProps {
   refresh?: number;
 }
 
-const FileRow: React.FC<NodeProps> = ({ entry, depth }) => {
-  const selection = useForgeStore((s) => s.selection);
-  const setSelection = useForgeStore((s) => s.setSelection);
+function FileRow({ entry, depth }: { entry: GameAsset; depth: number }) {
+  const browser = useAssetBrowser();
+  const selected = useForgeStore(state => state.selection?.id === entry.path);
+  const setSelection = useForgeStore(state => state.setSelection);
   const openExtractionMenu = useGameFileExtractionMenu();
-
-  const selected = selection?.id === entry.path;
-
-  return (
-    <div
-      className={cn(ROW, selected && "bg-accent text-accent-foreground")}
-      style={{ paddingLeft: depth * 12 + 8 }}
-      onClick={() => setSelection({ kind: mapExtToSelectionKind(entry.ext), id: entry.path, label: entry.name, data: entry, inspectorOnly: true })}
-      onDoubleClick={() => setSelection({ kind: mapExtToSelectionKind(entry.ext), id: entry.path, label: entry.name, data: entry })}
-      onContextMenu={event => openExtractionMenu(event, entry)}
-      draggable={canPlaceAsset(entry)}
-      onDragStart={event => dragSceneAsset(event.dataTransfer, entry)}
-      title={entry.path}
-    >
-      <span className="w-3.5" />
-      <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      <span className="truncate">{entry.name}</span>
-    </div>
-  );
-};
+  if (browser.gamePaths && !browser.gamePaths.has(entry.path)) return null;
+  const icon = <><span className="w-3.5" />
+    <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{entry.name}</span></>;
+  const style = { paddingLeft: depth * 12 + 8 };
+  if (browser.onPick) {
+    if (!browser.canPickGame?.(entry)) return null;
+    const resref = gameAssetResref(entry);
+    const current = browser.currentResref === resref;
+    return <button type="button" className={cn(ROW, "w-full text-left", current && "bg-accent")} style={style} title={entry.path}
+      disabled={browser.disabled} aria-current={current || undefined}
+      onClick={() => browser.onPick({ source: "game", resref, resource: entry })}>{icon}</button>;
+  }
+  const resource = "archivePath" in entry ? { ...entry, isArchiveEntry: true } : entry;
+  const select = (inspectorOnly: boolean) => setSelection({
+    kind: mapExtToSelectionKind(entry.ext), id: entry.path, label: entry.name, data: resource, inspectorOnly,
+  });
+  return <div className={cn(ROW, selected && "bg-accent text-accent-foreground")} style={style} title={entry.path}
+    onClick={() => select(true)} onDoubleClick={() => select(false)}
+    onContextMenu={event => openExtractionMenu(event, resource)}
+    draggable={canPlaceAsset(entry)} onDragStart={event => dragSceneAsset(event.dataTransfer, entry)}>{icon}</div>;
+}
 
 const DirRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
-  const [open, setOpen] = useState(false);
+  const browser = useAssetBrowser();
+  const [open, toggle] = useAssetBranch(false, browser.expandGame);
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -78,10 +82,10 @@ const DirRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
 
   return (
     <>
-      <div
-        className={cn(ROW)}
+      <button type="button" aria-expanded={open}
+        className={cn(ROW, "w-full text-left")}
         style={{ paddingLeft: depth * 12 + 8 }}
-        onClick={() => setOpen(value => !value)}
+        onClick={toggle}
         title={entry.path}
       >
         {open ? (
@@ -96,13 +100,13 @@ const DirRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
         )}
         <span className="truncate">{entry.name}</span>
         {loading && <Loader2 className="ml-auto h-3 w-3 animate-spin text-muted-foreground" />}
-      </div>
+      </button>
       {open && listing && (
         <>
-          {listing.dirs.map((d) => (
+          {listing.dirs.filter(d => !browser.gamePaths || browser.gamePaths.has(d.path)).map((d) => (
             <DirRow key={d.path} entry={d} depth={depth + 1} refresh={refresh} />
           ))}
-          {listing.files.map((f) =>
+          {listing.files.filter(f => !browser.gamePaths || browser.gamePaths.has(f.path)).map((f) =>
             isArchiveContainer(f.ext) ? (
               <ArchiveRow key={f.path} entry={f} depth={depth + 1} refresh={refresh} />
             ) : (
@@ -116,8 +120,10 @@ const DirRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
 };
 
 const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
-  const [open, setOpen] = useState(false);
+  const browser = useAssetBrowser();
+  const [open, toggle] = useAssetBranch(false, browser.expandGame);
   const [entries, setEntries] = useState<ArchiveEntry[] | null>(null);
+  const archiveRevision = React.useRef(refresh);
   const [loading, setLoading] = useState(false);
   const selection = useForgeStore((s) => s.selection);
   const setSelection = useForgeStore((s) => s.setSelection);
@@ -127,13 +133,13 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
   const ext = entry.ext.toLowerCase();
   const archiveType = ext === "bif" ? "bif" : ext === "erf" ? "erf" : ext === "mod" ? "mod" : "rim";
 
-  const toggle = () => setOpen(value => !value);
-
   useEffect(() => {
     if (!open) { setLoading(false); return; }
     let cancelled = false;
     setLoading(true);
-    getArchiveProvider().listContents(entry.path, archiveType, true).then(result => {
+    const refreshArchive = archiveRevision.current !== refresh;
+    archiveRevision.current = refresh;
+    getArchiveProvider().listContents(entry.path, archiveType, refreshArchive).then(result => {
       if (cancelled) return;
       setEntries(result);
     }).catch(error => {
@@ -157,16 +163,6 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
     void importProjectModule(module)
       .catch(error => showToast(error, { kind: "error" }));
   };
-  const handleEntryClick = (archiveEntry: ArchiveEntry, inspectorOnly: boolean) => {
-    setSelection({
-      kind: mapExtToSelectionKind(archiveEntry.ext),
-      id: archiveEntry.path,
-      label: archiveEntry.name,
-      data: { ...archiveEntry, isArchiveEntry: true },
-      inspectorOnly,
-    });
-  };
-
   const selected = selection?.id === entry.path;
 
   return (
@@ -174,9 +170,9 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
       <div
         className={cn(ROW, selected && "bg-accent text-accent-foreground")}
         style={{ paddingLeft: depth * 12 + 8 }}
-        onClick={() => setSelection({ kind: "resource", id: entry.path, label: entry.name, data: entry, inspectorOnly: true })}
-        onDoubleClick={openModule}
-        onContextMenu={event => openExtractionMenu(event, entry)}
+        onClick={() => browser.onPick ? toggle() : setSelection({ kind: "resource", id: entry.path, label: entry.name, data: entry, inspectorOnly: true })}
+        onDoubleClick={browser.onPick ? undefined : openModule}
+        onContextMenu={browser.onPick ? undefined : event => openExtractionMenu(event, entry)}
         title={entry.path}
       >
         <button type="button" aria-label={`${open ? "Collapse" : "Expand"} ${entry.name}`} aria-expanded={open}
@@ -195,36 +191,17 @@ const ArchiveRow: React.FC<NodeProps> = ({ entry, depth, refresh }) => {
         <span className="truncate">{entry.name}</span>
         {loading && <Loader2 className="ml-auto h-3 w-3 animate-spin text-muted-foreground" />}
       </div>
-      {open && entries && (
-        <>
-          {entries.map((ae) => {
-            const entrySelected = selection?.id === ae.path;
-            return (
-              <div
-                key={ae.path}
-                className={cn(ROW, entrySelected && "bg-accent text-accent-foreground")}
-                style={{ paddingLeft: (depth + 1) * 12 + 8 }}
-                onClick={() => handleEntryClick(ae, true)}
-                onDoubleClick={() => handleEntryClick(ae, false)}
-                onContextMenu={event => openExtractionMenu(event, { ...ae, isArchiveEntry: true })}
-                draggable={canPlaceAsset(ae)}
-                onDragStart={event => dragSceneAsset(event.dataTransfer, ae)}
-                title={ae.path}
-              >
-                <span className="w-3.5" />
-                <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{ae.name}</span>
-              </div>
-            );
-          })}
-        </>
-      )}
+      {open && entries?.filter(entry => (!browser.gamePaths || browser.gamePaths.has(entry.path)) &&
+        (!browser.onPick || browser.canPickGame?.(entry))).map(entry => (
+        <FileRow key={entry.path} entry={entry} depth={depth + 1} />
+      ))}
     </>
   );
 };
 
 /** Lazy game-directory file tree rooted at the configured game folder. */
 export const FileTree: React.FC<{ refresh: number }> = ({ refresh }) => {
+  const browser = useAssetBrowser();
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -273,10 +250,11 @@ export const FileTree: React.FC<{ refresh: number }> = ({ refresh }) => {
   return (
     <GameFileExtractionMenu>
       <div className="py-1">
-        {listing.dirs.map((d) => (
+        {browser.gamePaths?.size === 0 && <p className="p-2 text-xs text-muted-foreground">No matching game files.</p>}
+        {listing.dirs.filter(d => !browser.gamePaths || browser.gamePaths.has(d.path)).map((d) => (
           <DirRow key={d.path} entry={d} depth={0} refresh={refresh} />
         ))}
-        {listing.files.map((f) =>
+        {listing.files.filter(f => !browser.gamePaths || browser.gamePaths.has(f.path)).map((f) =>
           isArchiveContainer(f.ext) ? (
             <ArchiveRow key={f.path} entry={f} depth={0} refresh={refresh} />
           ) : (

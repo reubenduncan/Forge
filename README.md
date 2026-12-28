@@ -102,6 +102,16 @@ React app code hot-updates without a full page reload. Changes to the engine bun
 | http://localhost:8080/forge/ | KotOR Forge modding tool |
 | http://localhost:8080/debugger/ | Script debugger |
 
+**Opening Forge from another device on your LAN**
+
+Forge's browser folder picker requires a secure context. On the server machine, HTTP on localhost works. On another device, use HTTPS with a certificate trusted by that device and valid for the hostname or IP address you enter.
+
+```bash
+FORGE_HTTPS_CERT=/path/to/cert.pem FORGE_HTTPS_KEY=/path/to/key.pem npm run dev
+```
+
+Open `https://<server-hostname-or-IP>:8080/forge/` in Chrome or Edge. The game and project folders are selected on the device running the browser.
+
 For build-to-disk without a server (CI, quick compiles):
 
 ```bash

@@ -10,6 +10,7 @@ import "@/apps/forge/app.scss";
 import "@/apps/forge/styles/tailwind.css";
 import { AppProvider, useApp } from "@/apps/forge/context/AppContext";
 import * as KotOR from "@/apps/forge/KotOR";
+import { isPreviewMode } from "@/apps/forge/fs/provider";
 import { App } from "@/apps/forge/App";
 import { Launcher } from "@/apps/launcher/context/Launcher";
 import { applyProfileSeo } from "@/apps/common/seo/applyProfileSeo";
@@ -43,6 +44,21 @@ const loadReactApplication = () => {
 }
 
 ( async () => {
+  KotOR.ApplicationProfile.InitEnvironment();
+  if (KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.BROWSER &&
+      !isPreviewMode() && typeof window.showDirectoryPicker !== "function") {
+    ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+      <main className="page-pre-loader">
+        <div className="pre-loader-card">
+          <h1>Forge needs access to local folders</h1>
+          <p>{window.isSecureContext
+            ? "Open Forge in a browser with folder picker support, such as Chrome or Edge."
+            : "Open Forge over trusted HTTPS on your network, or use http://localhost:8080/forge/ on the computer running the dev server."}</p>
+        </div>
+      </main>
+    );
+    return;
+  }
   await KotOR.ConfigClient.Init();
   await Launcher.InitProfiles();
   const getProfile = () => {

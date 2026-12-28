@@ -1,4 +1,5 @@
 const path = require('path');
+const fs = require('fs');
 const webpack = require('webpack');
 const WebpackBar = require('webpackbar');
 const MiniCssExtractPlugin = require("mini-css-extract-plugin");
@@ -113,7 +114,13 @@ function makeWebpackBar(name, color) {
 }
 
 function makeDevServer() {
+  const { FORGE_HTTPS_CERT: cert, FORGE_HTTPS_KEY: key } = process.env;
+  if (!!cert !== !!key) throw new Error('Set both FORGE_HTTPS_CERT and FORGE_HTTPS_KEY to enable HTTPS.');
   return {
+    ...(cert && key ? { server: { type: 'https', options: {
+      cert: fs.readFileSync(cert),
+      key: fs.readFileSync(key),
+    } } } : {}),
     port: 8080,
     hot: true,
     liveReload: false,

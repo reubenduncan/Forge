@@ -26,14 +26,9 @@ export function createPreviewLocomotion(creature: ForgeCreature, model: KotOR.Od
     if (baseItem) actor.equipment[slot] = Object.assign(new KotOR.ModuleItem(), { baseItem });
   }
 
-  const originalManager = model.animationManager;
-  const previewManager = new KotOR.OdysseyModelAnimationManager(model);
-  const pose: { node: Object3D; position: Vector3; quaternion: Quaternion; scale: Vector3 }[] = [];
-  model.traverse(node => {
-    pose.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone() });
-  });
-  model.animationManager = previewManager;
+  const { manager: previewManager, restore } = createPreviewPose(model);
   let state: KotOR.ModuleCreatureAnimState | undefined;
+  let scriptedAnimation: { speed: number; holding: boolean } | undefined;
 
   return {
     speed(run: boolean) {
@@ -45,7 +40,38 @@ export function createPreviewLocomotion(creature: ForgeCreature, model: KotOR.Od
       const speed = run ? actor.getRunSpeed() : actor.getWalkSpeed();
       return Number.isFinite(speed) && speed > 0 ? speed : fallback;
     },
+    playAnimation(id: number, speed: number, duration: number) {
+      const animation = actor.animationConstantToAnimation(actor.getAnimationNameById(id));
+      const name = animation?.name?.trim().toLowerCase();
+      const clip = name && model.odysseyAnimationMap.get(name);
+      if (!clip) throw new Error(`Animation ${name ? `"${name}"` : id} is unavailable on this creature model.`);
+      const playbackRate = Number.isFinite(speed) && speed > 0 ? speed : 1;
+      const loops = duration !== 0 && Number(animation.looping) === 1 && !Number(animation.fireforget);
+      const holding = duration === -1 && loops;
+      scriptedAnimation = { speed: playbackRate, holding };
+      state = undefined;
+      model.playAnimation(clip, loops);
+      return {
+        name,
+        holding,
+        seconds: duration > 0 ? duration : clip.length / playbackRate,
+      };
+    },
+    advanceAnimation(delta: number) {
+      if (scriptedAnimation) previewManager.update(delta * scriptedAnimation.speed);
+    },
+    stopAnimation() {
+      scriptedAnimation = undefined;
+    },
+    get holdingAnimation() {
+      return scriptedAnimation?.holding === true;
+    },
     update(delta: number, movement: "idle" | "walk" | "run") {
+      if (movement === "idle" && scriptedAnimation?.holding) {
+        previewManager.update(delta * scriptedAnimation.speed);
+        return;
+      }
+      scriptedAnimation = undefined;
       const next = movement === "idle" ? IDLE : movement === "walk" ? WALKING : RUNNING;
       // ActionMoveToPoint requests the gait on each moving frame and IDLE on arrival.
       if (next !== IDLE || state !== IDLE) {
@@ -57,6 +83,21 @@ export function createPreviewLocomotion(creature: ForgeCreature, model: KotOR.Od
         previewManager.update(delta);
       }
     },
+    restore,
+  };
+}
+
+/** Isolate the model animation state and restore the authored pose on cleanup. */
+export function createPreviewPose(model: KotOR.OdysseyModel3D) {
+  const originalManager = model.animationManager;
+  const previewManager = new KotOR.OdysseyModelAnimationManager(model);
+  const pose: { node: Object3D; position: Vector3; quaternion: Quaternion; scale: Vector3 }[] = [];
+  model.traverse(node => {
+    pose.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone() });
+  });
+  model.animationManager = previewManager;
+  return {
+    manager: previewManager,
     restore() {
       if (model.animationManager !== previewManager) return;
       model.animationManager = originalManager;

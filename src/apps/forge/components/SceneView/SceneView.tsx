@@ -12,8 +12,6 @@ import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
 import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Play,
-  Square,
   MousePointer2,
   Move3d,
   Magnet,
@@ -41,7 +39,6 @@ import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { beginTransformEdit, removeSceneObject, rotationAxes, setSceneEntry, syncSceneTransform } from "@/apps/forge/scene/sceneEditing";
 import { buildSceneModule } from "@/apps/forge/scene/sceneModule";
-import { startPlay, stopPlay } from "@/apps/forge/scene/playController";
 import { isPreviewMode } from "@/apps/forge/fs/provider";
 
 const TOOLS: {
@@ -91,7 +88,6 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
   const moduleData = useForgeStore((s) => s.moduleData);
   const selection = useForgeStore((s) => s.selection);
   const playMode = useForgeStore((s) => s.playMode);
-  const setPlayMode = useForgeStore((s) => s.setPlayMode);
   const setSelection = useForgeStore((s) => s.setSelection);
   // Guards the selection sync so a programmatic 3D selection (driven from the
   // tree/store) doesn't echo back into the store and loop.
@@ -109,8 +105,6 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
   const [building, setBuilding] = useState(false);
   const [sceneError, setSceneError] = useState<string | null>(null);
   const sceneQueue = useRef(Promise.resolve());
-  const [playError, setPlayError] = useState<string | null>(null);
-  const playViewportRef = useRef<HTMLDivElement>(null);
   const preview = isPreviewMode();
   const editingFootprint = useFootprintGeometryViewport(controller, active && !preview && !playMode && !building);
   const editingPath = pathMode && active && !preview && !playMode && !building && !editingFootprint && !!controller.module?.area;
@@ -360,26 +354,10 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
   }, [selection, preview, controller]);
 
 
-  // Enter/exit play-test. Mounts the real engine into the play viewport and
-  // pauses the editor renderer while playing (skipped in preview).
   useEffect(() => {
-    if (playMode) {
-      controller.ui3DRenderer.enabled = false;
-      if (preview || !openModule) return;
-      const container = playViewportRef.current;
-      if (!container) return;
-      setPlayError(null);
-      startPlay(container, openModule.name).catch((e) => {
-        console.error("SceneView: startPlay failed", e);
-        setPlayError("Failed to start play-test (see console).");
-      });
-    } else {
-      if (!preview) stopPlay();
-      controller.ui3DRenderer.enabled = true;
-      controller.ui3DRenderer.render();
-      setTimeout(() => dispatchEvent(new Event("resize")), 50);
-    }
-  }, [playMode, openModule?.path, preview, controller]);
+    controller.ui3DRenderer.enabled = !playMode;
+    if (!playMode) controller.ui3DRenderer.render();
+  }, [playMode, controller]);
 
   useEffect(() => {
     if (preview) return;
@@ -455,30 +433,10 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
     void dropSceneAsset(data, point).catch(error => setSceneError(String(error)));
   };
 
-  const canPlay = !!openModule && !openModule.readArchive && openModule.container !== "folder" && openModule.container !== "new" && openModule.container !== "project";
-
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-black">
       {/* Scene toolbar */}
       <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-panel px-2 [&>button]:shrink-0">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              size="sm"
-              variant={playMode ? "destructive" : "default"}
-              disabled={!canPlay}
-              onClick={() => setPlayMode(!playMode)}
-            >
-              {playMode ? <><Square /> Stop</> : <><Play /> Play</>}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {canPlay ? (playMode ? "Stop play-testing" : "Play-test the loaded module") : (openModule?.readArchive || ["folder", "new", "project"].includes(openModule?.container)) ? "Build the scene to play it in the game" : "Open a module first"}
-          </TooltipContent>
-        </Tooltip>
-
-        <Separator orientation="vertical" className="mx-1 h-5" />
-
         <SceneHistoryControls />
         <Separator orientation="vertical" className="mx-1 h-5" />
 
@@ -605,24 +563,6 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         )}
       </div>
 
-      {/* Play-test mount target: the engine canvas is attached here. */}
-      {playMode && (
-        <div
-          id="forge-play-viewport"
-          ref={playViewportRef}
-          className="relative min-h-0 flex-1 bg-black"
-        >
-          {(preview || playError) && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="rounded-md bg-black/50 px-3 py-1.5 text-center text-xs text-muted-foreground">
-                {playError
-                  ? playError
-                  : "Play-test runs the real engine — available with game files loaded (not in UI preview)."}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 };

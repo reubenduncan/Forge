@@ -923,10 +923,8 @@ export class ModuleArea extends ModuleObject {
     this.lightingScheme = this.are.getFieldByLabel('LightingScheme').getValue();
     this.loadScreenId = this.are.getFieldByLabel('LoadScreenID').getValue();
 
-    let map = this.are.getFieldByLabel('Map').getChildStructs()[0];
-    if(map){
-      this.areaMap = AreaMap.FromStruct(map);
-    }
+    const map = this.are.getFieldByLabel('Map')?.getChildStructs()[0];
+    this.areaMap = AreaMap.FromStruct(map);
 
     if(this.are.RootNode.hasField('MiniGame')){
       this.miniGame = new ModuleMiniGame(

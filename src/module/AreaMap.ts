@@ -141,6 +141,10 @@ export class AreaMap {
   }
 
   toMapCoordinates(x: number = 0, y: number = 0): THREE.Vector2 {
+    // Greybox areas can have no minimap calibration.
+    if (this.worldPt1X === this.worldPt2X || this.worldPt1Y === this.worldPt2Y) {
+      return this._mapCoordinates.set(0, 0);
+    }
     let scaleX = 0, scaleY = 0;
     switch(this.northAxis){
       case MapNorthAxis.NORTH: //end_m01aa
@@ -384,26 +388,22 @@ export class AreaMap {
     }
   }
 
-  static FromStruct( struct: GFFStruct ){
-    if(struct instanceof GFFStruct){
-      let areaMap = new AreaMap();
+  static FromStruct(struct?: GFFStruct): AreaMap {
+    const areaMap = new AreaMap();
+    areaMap.mapPt1X = struct?.getFieldByLabel('MapPt1X')?.getValue() ?? 0;
+    areaMap.mapPt1Y = struct?.getFieldByLabel('MapPt1Y')?.getValue() ?? 0;
+    areaMap.mapPt2X = struct?.getFieldByLabel('MapPt2X')?.getValue() ?? 0;
+    areaMap.mapPt2Y = struct?.getFieldByLabel('MapPt2Y')?.getValue() ?? 0;
+    areaMap.mapResX = struct?.getFieldByLabel('MapResX')?.getValue() ?? 0;
+    areaMap.mapZoom = struct?.getFieldByLabel('MapZoom')?.getValue() ?? 0;
+    areaMap.northAxis = struct?.getFieldByLabel('NorthAxis')?.getValue() ?? 0;
+    areaMap.worldPt1X = struct?.getFieldByLabel('WorldPt1X')?.getValue() ?? 0;
+    areaMap.worldPt1Y = struct?.getFieldByLabel('WorldPt1Y')?.getValue() ?? 0;
+    areaMap.worldPt2X = struct?.getFieldByLabel('WorldPt2X')?.getValue() ?? 0;
+    areaMap.worldPt2Y = struct?.getFieldByLabel('WorldPt2Y')?.getValue() ?? 0;
 
-      areaMap.mapPt1X = struct.getFieldByLabel('MapPt1X').getValue();
-      areaMap.mapPt1Y = struct.getFieldByLabel('MapPt1Y').getValue();
-      areaMap.mapPt2X = struct.getFieldByLabel('MapPt2X').getValue();
-      areaMap.mapPt2Y = struct.getFieldByLabel('MapPt2Y').getValue();
-      areaMap.mapResX = struct.getFieldByLabel('MapResX').getValue();
-      areaMap.mapZoom = struct.getFieldByLabel('MapZoom').getValue();
-      areaMap.northAxis = struct.getFieldByLabel('NorthAxis').getValue();
-      areaMap.worldPt1X = struct.getFieldByLabel('WorldPt1X').getValue();
-      areaMap.worldPt1Y = struct.getFieldByLabel('WorldPt1Y').getValue();
-      areaMap.worldPt2X = struct.getFieldByLabel('WorldPt2X').getValue();
-      areaMap.worldPt2Y = struct.getFieldByLabel('WorldPt2Y').getValue();
-
-      areaMap.init();
-
-      return areaMap;
-    }
+    areaMap.init();
+    return areaMap;
   }
 
 }

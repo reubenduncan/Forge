@@ -30,7 +30,8 @@ module.exports = (name, color) => ({
       './src/apps/forge/publicPath.ts',
       './src/apps/forge/index.tsx',
       './src/worker/worker-tex.ts'
-    ]
+    ],
+    'forge-playtest': './src/apps/forge/scene/playRuntime.ts'
   },
   stats: commonStats,
   devtool: !isProd ? 'eval-source-map' : 'source-map',
@@ -57,6 +58,7 @@ module.exports = (name, color) => ({
     ...makeHmrPlugins(true),
     new HtmlWebpackPlugin({
       filename: 'index.html',
+      chunks: ['forge'],
       template: 'src/apps/forge/index.html'
     }),
     new CopyPlugin({

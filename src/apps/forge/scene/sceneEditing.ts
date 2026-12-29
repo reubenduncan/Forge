@@ -530,4 +530,5 @@ export function updateSceneTemplate(object: ForgeGameObject) {
     }).catch(error => console.warn("Forge could not refresh the template preview", error));
     templateReloads.set(peer, reload);
   }
+  getSceneController().processEventListener("onSceneTemplateChanged", [object]);
 }

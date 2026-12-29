@@ -896,8 +896,7 @@ export class Module {
 
       return module;
     }catch(e){
-      console.log(`Module.Load: failed to load module.`);
-      console.error(e);
+      throw new Error(`Could not load module "${modName}": ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
   }
 

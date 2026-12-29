@@ -1,89 +1,87 @@
+import type { GameplayGlobal, GameplayVariables } from "./gameplayVariables";
 import * as KotOR from "@/KotOR";
-import { GameInitializer } from "@/apps/game/GameInitializer";
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
+import { ProjectSession } from "@/apps/forge/project/projectData";
+import { readProjectFile } from "@/apps/forge/project/projectDisk";
+import { buildProject, saveProjectScene } from "@/apps/forge/project/projectWorkflow";
 
-/**
- * In-process play-test controller.
- *
- * Mounts the real game engine (`GameState`) into the Forge center pane and loads
- * the open module, mirroring the standalone game app's `AppState.beginGame`
- * sequence. The engine is initialized once and then re-attached/paused on
- * subsequent play/stop toggles (the RAF loop has no hard stop, so Stop pauses
- * via `EngineState.PAUSED` and detaches the canvas).
- *
- * NOTE: this path requires real game files and is exercised outside the
- * `?ui=preview` dev mode. Forge already runs `ForgeInitializer.Init`, but
- * gameplay needs the fuller `GameInitializer.Init` (GUI textures, menus, 2DA/TLK),
- * so we run it once here, guarded by `engineInited`.
- */
-let engineInited = false;
-let initPromise: Promise<void> | null = null;
-
-async function ensureEngineInit(container: HTMLElement): Promise<void> {
-  if (engineInited) return;
-  if (initPromise) return initPromise;
-
-  initPromise = (async () => {
-    KotOR.GameState.GameKey = KotOR.ApplicationProfile.GameKey;
-    (KotOR as any).TextureLoader.GameKey = KotOR.GameState.GameKey;
-
-    await GameInitializer.Init(KotOR.GameState.GameKey);
-
-    (KotOR as any).GUIListBox?.InitTextures?.();
-    (KotOR as any).OdysseyWalkMesh?.Init?.();
-
-    KotOR.GameState.setDOMElement(container);
-    await KotOR.GameState.Init();
-
-    engineInited = true;
-  })();
-
-  return initPromise;
+export interface GameplayTestBuild {
+  name: string;
+  files: [string, Uint8Array][];
+  variables?: GameplayVariables;
+  readModuleBuild?: (module: string) => Promise<[string, Uint8Array][]>;
 }
 
-/** Re-parents the engine canvas into the given container if needed. */
-function attachCanvas(container: HTMLElement) {
-  const canvas = KotOR.GameState.canvas;
-  if (canvas && canvas.parentElement !== container) {
-    container.appendChild(canvas);
+export async function buildGameplayTest(): Promise<GameplayTestBuild | undefined> {
+  const project = ProjectSession.current;
+  const session = ModuleSession.current;
+  if (!project || !session) throw new Error("Open a project module before starting a gameplay test.");
+  if (!(await saveProjectScene())) return undefined;
+  if (ModuleSession.current !== session || ProjectSession.current !== project) throw new Error("The scene changed during save.");
+  await buildProject();
+  if (ModuleSession.current !== session || ProjectSession.current !== project) throw new Error("The scene changed during build.");
+  const name = session.data.name;
+  const outputs = project.settings.buildOutputs;
+  const readBuildFiles = (paths: string[]) => Promise.all(paths.map(async file =>
+    [file.slice(6), await readProjectFile(project.target, file)] as [string, Uint8Array]));
+  const readModuleBuild = (module: string) => {
+    const names = [`${module}.mod`, `${module}.rim`, `${module}_s.rim`, `${module}_dlg.erf`];
+    const paths = names.map(file => `build/modules/${file}`).filter(file => outputs.includes(file));
+    return readBuildFiles(paths);
+  };
+  const archives = await readModuleBuild(name);
+  if (!archives.some(([path]) => path === `modules/${name}.mod` || path === `modules/${name}.rim`)) {
+    throw new Error("The module build produced no playable archive.");
   }
+  const overrides = outputs.filter(file => file.startsWith("build/override/") || /^build\/dialogf?\.tlk$/i.test(file));
+  return { name, files: [...archives, ...await readBuildFiles(overrides)], readModuleBuild };
 }
 
-/** Starts (or resumes) play-testing of `moduleName` inside `container`. */
-export async function startPlay(
-  container: HTMLElement,
-  moduleName: string
-): Promise<void> {
-  KotOR.GameState.setDOMElement(container);
-  await ensureEngineInit(container);
-  attachCanvas(container);
+export interface GameplayTestOptions extends GameplayTestBuild {
+  game: KotOR.GameEngineType;
+  directory?: string;
+  directoryHandle?: FileSystemDirectoryHandle;
+  electron: boolean;
+  status(message: string): void;
+  failed(message: string): void;
+}
 
-  KotOR.GameState.State = (KotOR as any).EngineState.RUNNING;
-  try {
-    (KotOR.GameState as any).Start?.();
-  } catch (e) {
-    console.warn("playController: GameState.Start failed", e);
+export type GameplayRuntimeWindow = Window & {
+  fs?: Window["fs"];
+  setForgeGameplayGlobals?: (globals: GameplayGlobal[]) => void;
+  startForgeGameplayTest?: (options: GameplayTestOptions) => Promise<void>;
+};
+
+/** An iframe gives the game its own managers, renderer, input, and lifetime. */
+export async function launchGameplayTest(frame: HTMLIFrameElement, build: GameplayTestBuild, signal: AbortSignal,
+  status: GameplayTestOptions["status"], failed: GameplayTestOptions["failed"]) {
+  const runtime = frame.contentWindow as GameplayRuntimeWindow;
+  const document = frame.contentDocument;
+  if (!runtime || !document?.body) throw new Error("The gameplay viewport is unavailable.");
+  const electron = KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON;
+  if (electron) {
+    // Runtime archive loaders need only the read side of the desktop bridge.
+    const fs = window.fs;
+    runtime.fs = {
+      readFile: fs.readFile, readdir: fs.readdir, stat: fs.stat, read: fs.read, close: fs.close,
+      open: (file: Parameters<Window["fs"]["open"]>[0], callback: Parameters<Window["fs"]["open"]>[1]) => fs.open(file, callback),
+    } as Window["fs"];
   }
-
-  await KotOR.GameState.LoadModule(moduleName);
-  // Engine manages its own sizing; nudge a resize so it fills the container.
-  setTimeout(() => dispatchEvent(new Event("resize")), 50);
-}
-
-/** Pauses play-testing and detaches the engine canvas. */
-export function stopPlay(): void {
-  try {
-    if (engineInited) {
-      KotOR.GameState.State = (KotOR as any).EngineState.PAUSED;
-    }
-    const canvas = KotOR.GameState.canvas;
-    if (canvas && canvas.parentElement) {
-      canvas.parentElement.removeChild(canvas);
-    }
-  } catch (e) {
-    console.error("playController: stopPlay failed", e);
+  for (const source of ["../three.min.js", "../KotOR.js", "./forge-playtest.js"]) {
+    signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = new URL(source, window.location.href).href;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error(`Could not load the gameplay runtime (${source}).`));
+      document.head.append(script);
+    });
   }
-}
-
-export function isEngineInitialized(): boolean {
-  return engineInited;
+  signal.throwIfAborted();
+  if (!runtime.startForgeGameplayTest) throw new Error("The gameplay runtime did not initialize.");
+  await runtime.startForgeGameplayTest({
+    ...build, electron, game: KotOR.ApplicationProfile.GameKey,
+    directory: KotOR.ApplicationProfile.directory, directoryHandle: KotOR.ApplicationProfile.directoryHandle,
+    status, failed,
+  });
 }

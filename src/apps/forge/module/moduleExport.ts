@@ -8,16 +8,8 @@ import { ModuleSession } from "./ModuleSession";
 import { getSceneController } from "@/apps/forge/scene/sceneController";
 import { fileExists, writeFile, type ExportTarget } from "@/apps/forge/helpers/AssetExtraction";
 
-export interface ModuleResource {
-  resref: string;
-  type: number;
-  buffer: Uint8Array;
-  part: ResourcePart;
-}
-
-export function resourceKey(resref: string, type: number) {
-  return `${type}:${resref.toLowerCase()}`;
-}
+export { resourceKey, type ModuleResource } from "./moduleResource";
+import { nativeResrefPattern, resourceKey, validNativeResref, type ModuleResource } from "./moduleResource";
 
 export async function collectResources(session: ModuleSession) {
   const module = getSceneController().module;
@@ -27,7 +19,7 @@ export async function collectResources(session: ModuleSession) {
   const { ifoResref, areResref, gitResref } = session.data;
   const edits = new Map<string, ModuleResource>();
   const set = (resref: string, type: number, buffer: Uint8Array, part: ModuleResource["part"] = "main") => {
-    if (!/^[a-z0-9_]{1,16}$/i.test(resref)) throw new Error(`Invalid archive resource name "${resref}".`);
+    if (!validNativeResref(resref)) throw new Error(`Invalid archive resource name "${resref}".`);
     edits.set(resourceKey(resref, type), { resref, type, buffer, part });
   };
   for (const [key, { resref, type, buffer, part }] of session.importedResources) {
@@ -130,7 +122,8 @@ async function previousLooseFiles(target: ExportTarget): Promise<string[]> {
           fs.readFile(path.join(target.path, SCENE_MANIFEST), (error, data) => error ? reject(error) : resolve(data)))
       : new Uint8Array(await (await (await target.handle.getFileHandle(SCENE_MANIFEST)).getFile()).arrayBuffer());
     const manifest = JSON.parse(new TextDecoder().decode(bytes)) as SceneFolderManifest;
-    return Object.keys(manifest.parts ?? {}).filter(name => /^[a-z0-9_]{1,16}\.[a-z0-9_]+$/.test(name));
+    const filename = new RegExp(`^${nativeResrefPattern}\\.[a-z0-9_]+$`, "i");
+    return Object.keys(manifest.parts ?? {}).filter(name => filename.test(name));
   } catch {
     return [];
   }

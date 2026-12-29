@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+const { mkdirSync, mkdtempSync, renameSync, rmSync } = require("node:fs");
+const path = require("node:path");
+const root = path.resolve(__dirname, "..");
+const output = path.join(root, "dist", "forge-cli");
+mkdirSync(output, { recursive: true });
+const file = path.join(output, "index.cjs");
+const stage = mkdtempSync(path.join(output, "compile-"));
+const temporary = path.join(stage, "index.cjs");
+try {
+  require("esbuild").buildSync({
+    absWorkingDir: root,
+    tsconfig: "tsconfig.json",
+    entryPoints: ["src/apps/forge/cli/index.ts"],
+    alias: { "@/KotOR": path.join(root, "src/apps/forge/cli/engineResources.ts") },
+    outfile: temporary,
+    platform: "node",
+    bundle: true,
+    packages: "external",
+  });
+  renameSync(temporary, file);
+} finally {
+  rmSync(stage, { recursive: true, force: true });
+}
+require(file).main(process.argv.slice(2));

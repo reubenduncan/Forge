@@ -1,0 +1,2647 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Forge CLI and local API v1 request (proposed)",
+  "description": "The request is the default entry point. Validate outputs using $defs.response and storyline files using $defs.storyManifest. This contract is not an implemented command surface.",
+  "$ref": "#/$defs/request",
+  "$defs": {
+    "resref": {"type": "string", "pattern": "^[a-z0-9_]{1,16}$"},
+    "game": {"enum": ["kotor", "tsl"]},
+    "format": {"enum": ["mod", "rim"]},
+    "path": {"type": "string", "minLength": 1},
+    "projectPath": {"type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*[:\\\\\\u0000])[^/]+(?:/[^/]+)*$"},
+    "revision": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "position": {
+      "type": "object",
+      "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}},
+      "additionalProperties": false,
+      "required": ["x", "y", "z"]
+    },
+    "resource": {
+      "type": "object",
+      "properties": {
+        "resref": {"$ref": "#/$defs/resref"},
+        "type": {"type": "string", "pattern": "^[a-z0-9]{2,8}$"},
+        "module": {"$ref": "#/$defs/resref"}
+      },
+      "additionalProperties": false,
+      "required": ["resref", "type"]
+    },
+    "placementKind": {"enum": ["creature", "door", "placeable", "trigger", "encounter", "waypoint", "camera", "sound", "store", "item"]},
+    "placement": {
+      "type": "object",
+      "properties": {"module": {"$ref": "#/$defs/resref"}, "id": {"type": "string", "minLength": 1}},
+      "additionalProperties": false,
+      "required": ["module", "id"]
+    },
+    "transform": {
+      "type": "object",
+      "properties": {
+        "position": {"$ref": "#/$defs/position"},
+        "bearingDegrees": {"type": "number"},
+        "pitchDegrees": {"type": "number"},
+        "rollDegrees": {"type": "number"}
+      },
+      "additionalProperties": false,
+      "required": ["position"]
+    },
+    "patch": {
+      "description": "Ordered RFC 6902 patch operations. See command-specific invariants in FORGE-CLI.md.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {"op": {"enum": ["add", "replace", "test"]}, "path": {"type": "string"}, "value": {}},
+            "additionalProperties": false,
+            "required": ["op", "path", "value"]
+          },
+          {
+            "type": "object",
+            "properties": {"op": {"enum": ["remove"]}, "path": {"type": "string"}},
+            "additionalProperties": false,
+            "required": ["op", "path"]
+          },
+          {
+            "type": "object",
+            "properties": {"op": {"enum": ["move", "copy"]}, "path": {"type": "string"}, "from": {"type": "string"}},
+            "additionalProperties": false,
+            "required": ["op", "path", "from"]
+          }
+        ]
+      },
+      "minItems": 1
+    },
+    "global": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"name": {"type": "string", "minLength": 1}, "type": {"enum": ["boolean"]}, "value": {"type": "boolean"}},
+          "additionalProperties": false,
+          "required": ["name", "type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {"name": {"type": "string", "minLength": 1}, "type": {"enum": ["number"]}, "value": {"type": "integer"}},
+          "additionalProperties": false,
+          "required": ["name", "type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {"name": {"type": "string", "minLength": 1}, "type": {"enum": ["string"]}, "value": {"type": "string"}},
+          "additionalProperties": false,
+          "required": ["name", "type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "type": {"enum": ["location"]},
+            "value": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "transform": {"$ref": "#/$defs/transform"}},
+              "additionalProperties": false,
+              "required": ["module", "transform"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["name", "type", "value"]
+        }
+      ]
+    },
+    "local": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "object": {"$ref": "#/$defs/placement"},
+            "slot": {"type": "integer", "minimum": 0},
+            "type": {"enum": ["boolean"]},
+            "value": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["object", "slot", "type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "object": {"$ref": "#/$defs/placement"},
+            "slot": {"type": "integer", "minimum": 0},
+            "type": {"enum": ["number"]},
+            "value": {"type": "integer"}
+          },
+          "additionalProperties": false,
+          "required": ["object", "slot", "type", "value"]
+        }
+      ]
+    },
+    "diagnostic": {
+      "type": "object",
+      "properties": {
+        "severity": {"enum": ["info", "warning", "error"]},
+        "code": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1},
+        "file": {"$ref": "#/$defs/projectPath"},
+        "line": {"type": "integer", "minimum": 1},
+        "column": {"type": "integer", "minimum": 1},
+        "pointer": {"type": "string"},
+        "resource": {"$ref": "#/$defs/resource"},
+        "module": {"$ref": "#/$defs/resref"},
+        "step": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false,
+      "required": ["severity", "code", "message"]
+    },
+    "artifact": {
+      "type": "object",
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256"]
+    },
+    "inspection": {
+      "type": "object",
+      "properties": {
+        "identity": {"type": "string", "minLength": 1},
+        "document": {},
+        "source": {"$ref": "#/$defs/path"},
+        "resource": {"$ref": "#/$defs/resource"}
+      },
+      "additionalProperties": false,
+      "required": ["identity", "document"]
+    },
+    "changeSet": {
+      "type": "object",
+      "properties": {
+        "changed": {"type": "array", "items": {"$ref": "#/$defs/projectPath"}},
+        "createdIds": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}}
+      },
+      "additionalProperties": false,
+      "required": ["changed"]
+    },
+    "plan": {
+      "type": "object",
+      "properties": {"baseRevision": {"$ref": "#/$defs/revision"}, "steps": {"type": "array", "items": {"$ref": "#/$defs/mutation"}}},
+      "additionalProperties": false,
+      "required": ["baseRevision", "steps"]
+    },
+    "scenarioStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["interact"]}, "target": {"$ref": "#/$defs/placement"}},
+          "additionalProperties": false,
+          "required": ["action", "target"]
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["dialogue.choose"]}, "reply": {"type": "string", "minLength": 1}},
+          "additionalProperties": false,
+          "required": ["action", "reply"]
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["move"]}, "destination": {"$ref": "#/$defs/position"}},
+          "additionalProperties": false,
+          "required": ["action", "destination"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"enum": ["transition"]},
+            "module": {"$ref": "#/$defs/resref"},
+            "waypointTag": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false,
+          "required": ["action", "module"]
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["advance"]}, "steps": {"type": "integer", "minimum": 1}},
+          "additionalProperties": false,
+          "required": ["action", "steps"]
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["set.global"]}, "variable": {"$ref": "#/$defs/global"}},
+          "additionalProperties": false,
+          "required": ["action", "variable"]
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["assert.global"]}, "variable": {"$ref": "#/$defs/global"}},
+          "additionalProperties": false,
+          "required": ["action", "variable"]
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["assert.local"]}, "variable": {"$ref": "#/$defs/local"}},
+          "additionalProperties": false,
+          "required": ["action", "variable"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"enum": ["assert.journal"]},
+            "plot": {"type": "string", "minLength": 1},
+            "state": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false,
+          "required": ["action", "plot", "state"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"enum": ["assert.item"]},
+            "item": {"$ref": "#/$defs/resref"},
+            "minimumQuantity": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false,
+          "required": ["action", "item", "minimumQuantity"]
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"enum": ["assert.module"]}, "module": {"$ref": "#/$defs/resref"}},
+          "additionalProperties": false,
+          "required": ["action", "module"]
+        }
+      ]
+    },
+    "storyManifest": {
+      "type": "object",
+      "properties": {
+        "version": {"enum": [1]},
+        "game": {"$ref": "#/$defs/game"},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/mutation"}, "minItems": 1},
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "module": {"$ref": "#/$defs/resref"},
+              "steps": {"type": "array", "items": {"$ref": "#/$defs/scenarioStep"}, "minItems": 1},
+              "globals": {"type": "array", "items": {"$ref": "#/$defs/global"}},
+              "locals": {"type": "array", "items": {"$ref": "#/$defs/local"}}
+            },
+            "additionalProperties": false,
+            "required": ["id", "module", "steps"]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["version", "game", "steps"]
+    },
+    "mutation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["module.create"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "format": {"$ref": "#/$defs/format"}, "entry": {"$ref": "#/$defs/transform"}},
+              "additionalProperties": false,
+              "required": ["module"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["module.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "input": {"$ref": "#/$defs/path"},
+                "container": {"enum": ["mod", "rim", "folder"]},
+                "companion": {"$ref": "#/$defs/path"},
+                "dialogueArchive": {"$ref": "#/$defs/path"}
+              },
+              "additionalProperties": false,
+              "required": ["module", "input", "container"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["module.rename"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "name": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module", "name"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["module.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["module.patch"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "patch": {"$ref": "#/$defs/patch"}},
+              "additionalProperties": false,
+              "required": ["module", "patch"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["resource.create"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "resource": {"$ref": "#/$defs/resource"},
+                "base": {"$ref": "#/$defs/resource"},
+                "destination": {"$ref": "#/$defs/projectPath"},
+                "patch": {"$ref": "#/$defs/patch"}
+              },
+              "additionalProperties": false,
+              "required": ["resource"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["resource.rename"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}, "resref": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["resource", "resref"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["resource.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "input": {"$ref": "#/$defs/path"},
+                "resource": {"$ref": "#/$defs/resource"},
+                "destination": {"$ref": "#/$defs/projectPath"},
+                "replace": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["input", "resource"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["resource.patch"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}, "patch": {"$ref": "#/$defs/patch"}},
+              "additionalProperties": false,
+              "required": ["resource", "patch"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["resource.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}},
+              "additionalProperties": false,
+              "required": ["resource"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["scene.place"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "kind": {"$ref": "#/$defs/placementKind"},
+                "transform": {"$ref": "#/$defs/transform"},
+                "template": {"$ref": "#/$defs/resource"},
+                "tag": {"type": "string", "minLength": 1},
+                "clientId": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false,
+              "required": ["module", "kind", "transform"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["scene.duplicate"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "object": {"$ref": "#/$defs/placement"},
+                "transform": {"$ref": "#/$defs/transform"},
+                "tag": {"type": "string", "minLength": 1},
+                "clientId": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false,
+              "required": ["object"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["scene.move"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"object": {"$ref": "#/$defs/placement"}, "transform": {"$ref": "#/$defs/transform"}},
+              "additionalProperties": false,
+              "required": ["object", "transform"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["scene.patch"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"object": {"$ref": "#/$defs/placement"}, "patch": {"$ref": "#/$defs/patch"}},
+              "additionalProperties": false,
+              "required": ["object", "patch"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["scene.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"object": {"$ref": "#/$defs/placement"}},
+              "additionalProperties": false,
+              "required": ["object"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["scene.footprint.set"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "object": {"$ref": "#/$defs/placement"},
+                "vertices": {"type": "array", "items": {"$ref": "#/$defs/position"}, "minItems": 3}
+              },
+              "additionalProperties": false,
+              "required": ["object", "vertices"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["scene.path.set"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"id": {"type": "string", "minLength": 1}, "x": {"type": "number"}, "y": {"type": "number"}},
+                    "additionalProperties": false,
+                    "required": ["id", "x", "y"]
+                  }
+                },
+                "edges": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"from": {"type": "string", "minLength": 1}, "to": {"type": "string", "minLength": 1}},
+                    "additionalProperties": false,
+                    "required": ["from", "to"]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": ["module", "points", "edges"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["room.place"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "name": {"$ref": "#/$defs/resref"},
+                "model": {"$ref": "#/$defs/resource"},
+                "position": {"$ref": "#/$defs/position"}
+              },
+              "additionalProperties": false,
+              "required": ["module", "name", "model", "position"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["room.move"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "room": {"$ref": "#/$defs/resref"}, "position": {"$ref": "#/$defs/position"}},
+              "additionalProperties": false,
+              "required": ["module", "room", "position"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["room.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "room": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module", "room"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["room.connect"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "from": {
+                  "type": "object",
+                  "properties": {"room": {"$ref": "#/$defs/resref"}, "edge": {"type": "integer", "minimum": 0}},
+                  "additionalProperties": false,
+                  "required": ["room", "edge"]
+                },
+                "to": {
+                  "type": "object",
+                  "properties": {"room": {"$ref": "#/$defs/resref"}, "edge": {"type": "integer", "minimum": 0}},
+                  "additionalProperties": false,
+                  "required": ["room", "edge"]
+                },
+                "snap": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["module", "from", "to"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["room.import-geometry"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "room": {"$ref": "#/$defs/resref"},
+                "mdl": {"$ref": "#/$defs/path"},
+                "mdx": {"$ref": "#/$defs/path"},
+                "wok": {"$ref": "#/$defs/path"},
+                "textures": {"type": "array", "items": {"$ref": "#/$defs/path"}}
+              },
+              "additionalProperties": false,
+              "required": ["module", "room", "mdl", "mdx", "wok"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["transition.link"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "source": {"$ref": "#/$defs/placement"},
+                "destinationModule": {"$ref": "#/$defs/resref"},
+                "destinationTag": {"type": "string", "minLength": 1},
+                "reciprocalSource": {"$ref": "#/$defs/placement"}
+              },
+              "additionalProperties": false,
+              "required": ["source", "destinationModule", "destinationTag"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["dialogue.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "resource": {"$ref": "#/$defs/resource"},
+                "input": {"$ref": "#/$defs/path"},
+                "format": {"enum": ["ink", "dlg", "json"]},
+                "replace": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["resource", "input", "format"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["journal.merge"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"input": {"$ref": "#/$defs/path"}, "format": {"enum": ["yaml", "jrl", "json"]}, "replaceExisting": {"type": "boolean"}},
+              "additionalProperties": false,
+              "required": ["input", "format"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["table.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "resource": {"$ref": "#/$defs/resource"},
+                "input": {"$ref": "#/$defs/path"},
+                "format": {"enum": ["csv", "2da"]},
+                "replace": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["resource", "input", "format"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {"enum": ["globals.declare"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "variables": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string", "minLength": 1}, "type": {"enum": ["boolean", "number", "string", "location"]}},
+                    "additionalProperties": false,
+                    "required": ["name", "type"]
+                  },
+                  "minItems": 1
+                }
+              },
+              "additionalProperties": false,
+              "required": ["variables"]
+            },
+            "bind": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+          },
+          "additionalProperties": false,
+          "required": ["operation", "arguments"]
+        }
+      ]
+    },
+    "request": {
+      "oneOf": [
+        {
+          "description": "List runnable operations and contract version.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["capabilities"]},
+            "arguments": {"type": "object", "properties": {}, "additionalProperties": false},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "project": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments"]
+        },
+        {
+          "description": "Create a Forge project in an empty target directory.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["project.init"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"name": {"type": "string", "minLength": 1}, "game": {"$ref": "#/$defs/game"}},
+              "additionalProperties": false,
+              "required": ["name", "game"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Read project settings, indexes and module inventory.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["project.inspect"]},
+            "arguments": {"type": "object", "properties": {}, "additionalProperties": false},
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Search authorized stock resources.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["game.index"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "type": {"type": "string", "minLength": 1},
+                "query": {"type": "string"},
+                "cursor": {"type": "string", "minLength": 1},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500}
+              },
+              "additionalProperties": false
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Extract a resource or model dependency pack to an explicitly supplied destination.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["game.extract"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "resource": {"$ref": "#/$defs/resource"},
+                "output": {"$ref": "#/$defs/path"},
+                "format": {"enum": ["native", "json", "csv", "yaml", "tga", "model-pack", "wav", "mp3"]}
+              },
+              "additionalProperties": false,
+              "required": ["resource", "output"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "List project modules.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["module.list"]},
+            "arguments": {"type": "object", "properties": {}, "additionalProperties": false},
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Read a module document, placement IDs and its resolved resource inventory.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["module.inspect"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Create IFO, ARE, GIT and layout defaults.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["module.create"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "format": {"$ref": "#/$defs/format"}, "entry": {"$ref": "#/$defs/transform"}},
+              "additionalProperties": false,
+              "required": ["module"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Import a module archive or extracted scene.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["module.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "input": {"$ref": "#/$defs/path"},
+                "container": {"enum": ["mod", "rim", "folder"]},
+                "companion": {"$ref": "#/$defs/path"},
+                "dialogueArchive": {"$ref": "#/$defs/path"}
+              },
+              "additionalProperties": false,
+              "required": ["module", "input", "container"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Rename a module and validate affected scopes and inbound transitions.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["module.rename"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "name": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module", "name"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Remove a module after checking inbound transitions and owned assets.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["module.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Edit module metadata, scripts, lighting, or entry transform.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["module.patch"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "patch": {"$ref": "#/$defs/patch"}},
+              "additionalProperties": false,
+              "required": ["module", "patch"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "List typed resources by scope.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["resource.list"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "type": {"type": "string", "minLength": 1},
+                "query": {"type": "string"},
+                "cursor": {"type": "string", "minLength": 1},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500}
+              },
+              "additionalProperties": false
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Read a typed resource and its resolved source.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["resource.inspect"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}},
+              "additionalProperties": false,
+              "required": ["resource"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Create a default typed resource or derive one from an existing project or stock resource.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["resource.create"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "resource": {"$ref": "#/$defs/resource"},
+                "base": {"$ref": "#/$defs/resource"},
+                "destination": {"$ref": "#/$defs/projectPath"},
+                "patch": {"$ref": "#/$defs/patch"}
+              },
+              "additionalProperties": false,
+              "required": ["resource"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Rename a resource and update statically discoverable inbound references.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["resource.rename"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}, "resref": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["resource", "resref"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Copy an authorized source and index it at the requested project scope.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["resource.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "input": {"$ref": "#/$defs/path"},
+                "resource": {"$ref": "#/$defs/resource"},
+                "destination": {"$ref": "#/$defs/projectPath"},
+                "replace": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["input", "resource"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Patch a structured resource without losing unrelated fields.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["resource.patch"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}, "patch": {"$ref": "#/$defs/patch"}},
+              "additionalProperties": false,
+              "required": ["resource", "patch"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Remove a resource after validating inbound references.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["resource.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}},
+              "additionalProperties": false,
+              "required": ["resource"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "List placed objects with stable instance identities.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.list"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "kind": {"$ref": "#/$defs/placementKind"}},
+              "additionalProperties": false,
+              "required": ["module"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Instantiate a project or stock template.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.place"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "kind": {"$ref": "#/$defs/placementKind"},
+                "transform": {"$ref": "#/$defs/transform"},
+                "template": {"$ref": "#/$defs/resource"},
+                "tag": {"type": "string", "minLength": 1},
+                "clientId": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false,
+              "required": ["module", "kind", "transform"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Duplicate an instance while preserving template and instance fields.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.duplicate"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "object": {"$ref": "#/$defs/placement"},
+                "transform": {"$ref": "#/$defs/transform"},
+                "tag": {"type": "string", "minLength": 1},
+                "clientId": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false,
+              "required": ["object"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Move one placed object.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.move"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"object": {"$ref": "#/$defs/placement"}, "transform": {"$ref": "#/$defs/transform"}},
+              "additionalProperties": false,
+              "required": ["object", "transform"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Edit instance fields and event bindings.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.patch"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"object": {"$ref": "#/$defs/placement"}, "patch": {"$ref": "#/$defs/patch"}},
+              "additionalProperties": false,
+              "required": ["object", "patch"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Remove one placed instance.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"object": {"$ref": "#/$defs/placement"}},
+              "additionalProperties": false,
+              "required": ["object"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Replace trigger or encounter vertices in instance-local coordinates.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.footprint.set"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "object": {"$ref": "#/$defs/placement"},
+                "vertices": {"type": "array", "items": {"$ref": "#/$defs/position"}, "minItems": 3}
+              },
+              "additionalProperties": false,
+              "required": ["object", "vertices"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Replace the area PTH graph.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["scene.path.set"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"id": {"type": "string", "minLength": 1}, "x": {"type": "number"}, "y": {"type": "number"}},
+                    "additionalProperties": false,
+                    "required": ["id", "x", "y"]
+                  }
+                },
+                "edges": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"from": {"type": "string", "minLength": 1}, "to": {"type": "string", "minLength": 1}},
+                    "additionalProperties": false,
+                    "required": ["from", "to"]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": ["module", "points", "edges"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Inspect room transforms and addressable boundary edges.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["room.inspect"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "room": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module", "room"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Export matching geometry and material inputs for the Blender workflow.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["room.export-geometry"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "room": {"$ref": "#/$defs/resref"}, "output": {"$ref": "#/$defs/path"}},
+              "additionalProperties": false,
+              "required": ["module", "room", "output"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Place a stock or custom room model.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["room.place"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "name": {"$ref": "#/$defs/resref"},
+                "model": {"$ref": "#/$defs/resource"},
+                "position": {"$ref": "#/$defs/position"}
+              },
+              "additionalProperties": false,
+              "required": ["module", "name", "model", "position"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Move an existing room and its dependent layout data.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["room.move"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "room": {"$ref": "#/$defs/resref"}, "position": {"$ref": "#/$defs/position"}},
+              "additionalProperties": false,
+              "required": ["module", "room", "position"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Remove a room and invalidate affected transitions and visibility.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["room.remove"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "room": {"$ref": "#/$defs/resref"}},
+              "additionalProperties": false,
+              "required": ["module", "room"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Set reciprocal WOK transition targets between selected edges.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["room.connect"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "from": {
+                  "type": "object",
+                  "properties": {"room": {"$ref": "#/$defs/resref"}, "edge": {"type": "integer", "minimum": 0}},
+                  "additionalProperties": false,
+                  "required": ["room", "edge"]
+                },
+                "to": {
+                  "type": "object",
+                  "properties": {"room": {"$ref": "#/$defs/resref"}, "edge": {"type": "integer", "minimum": 0}},
+                  "additionalProperties": false,
+                  "required": ["room", "edge"]
+                },
+                "snap": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["module", "from", "to"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Import and validate compiled room geometry.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["room.import-geometry"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "room": {"$ref": "#/$defs/resref"},
+                "mdl": {"$ref": "#/$defs/path"},
+                "mdx": {"$ref": "#/$defs/path"},
+                "wok": {"$ref": "#/$defs/path"},
+                "textures": {"type": "array", "items": {"$ref": "#/$defs/path"}}
+              },
+              "additionalProperties": false,
+              "required": ["module", "room", "mdl", "mdx", "wok"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Wire a door or trigger to a module entry waypoint or supported destination tag.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["transition.link"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "source": {"$ref": "#/$defs/placement"},
+                "destinationModule": {"$ref": "#/$defs/resref"},
+                "destinationTag": {"type": "string", "minLength": 1},
+                "reciprocalSource": {"$ref": "#/$defs/placement"}
+              },
+              "additionalProperties": false,
+              "required": ["source", "destinationModule", "destinationTag"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Import narrative text or structured dialogue.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["dialogue.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "resource": {"$ref": "#/$defs/resource"},
+                "input": {"$ref": "#/$defs/path"},
+                "format": {"enum": ["ink", "dlg", "json"]},
+                "replace": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["resource", "input", "format"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Export a dialogue for review or exchange.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["dialogue.export"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"resource": {"$ref": "#/$defs/resource"}, "output": {"$ref": "#/$defs/path"}, "format": {"enum": ["ink", "dlg", "json"]}},
+              "additionalProperties": false,
+              "required": ["resource", "output", "format"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Append quest/state IDs or merge changes into global.jrl.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["journal.merge"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"input": {"$ref": "#/$defs/path"}, "format": {"enum": ["yaml", "jrl", "json"]}, "replaceExisting": {"type": "boolean"}},
+              "additionalProperties": false,
+              "required": ["input", "format"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Import a 2DA resource or CSV representation.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["table.import"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "resource": {"$ref": "#/$defs/resource"},
+                "input": {"$ref": "#/$defs/path"},
+                "format": {"enum": ["csv", "2da"]},
+                "replace": {"type": "boolean"}
+              },
+              "additionalProperties": false,
+              "required": ["resource", "input", "format"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Merge declarations into globalcat.2da.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["globals.declare"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "variables": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string", "minLength": 1}, "type": {"enum": ["boolean", "number", "string", "location"]}},
+                    "additionalProperties": false,
+                    "required": ["name", "type"]
+                  },
+                  "minItems": 1
+                }
+              },
+              "additionalProperties": false,
+              "required": ["variables"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Compile one script, a selection, or all eligible scripts into the supplied staging destination.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["script.compile"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "output": {"$ref": "#/$defs/path"},
+                "module": {"$ref": "#/$defs/resref"},
+                "scripts": {"type": "array", "items": {"$ref": "#/$defs/resref"}, "minItems": 1}
+              },
+              "additionalProperties": false,
+              "required": ["output"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Resolve a storyline manifest to inspectable project changes.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["story.plan"]},
+            "arguments": {"type": "object", "properties": {"input": {"$ref": "#/$defs/path"}}, "additionalProperties": false, "required": ["input"]},
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Apply the validated mutation plan as one logical transaction.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["project.apply"]},
+            "arguments": {"type": "object", "properties": {"plan": {"$ref": "#/$defs/plan"}}, "additionalProperties": false, "required": ["plan"]},
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Check native constraints, dependencies and storyline wiring.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["project.validate"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "level": {"enum": ["structure", "references", "release"]}},
+              "additionalProperties": false
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Compile and package the project or one module under build/.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["project.build"]},
+            "arguments": {
+              "type": "object",
+              "properties": {"module": {"$ref": "#/$defs/resref"}, "format": {"$ref": "#/$defs/format"}},
+              "additionalProperties": false
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"},
+            "expectRevision": {"$ref": "#/$defs/revision"},
+            "dryRun": {"type": "boolean"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Reopen emitted artifacts and enumerate their resource inventories.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["build.inspect"]},
+            "arguments": {"type": "object", "properties": {"module": {"$ref": "#/$defs/resref"}}, "additionalProperties": false},
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        },
+        {
+          "description": "Execute deterministic scenario steps in the KotOR.js test runtime.",
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "operation": {"enum": ["playtest.run"]},
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "module": {"$ref": "#/$defs/resref"},
+                "steps": {"type": "array", "items": {"$ref": "#/$defs/scenarioStep"}, "minItems": 1},
+                "globals": {"type": "array", "items": {"$ref": "#/$defs/global"}},
+                "locals": {"type": "array", "items": {"$ref": "#/$defs/local"}},
+                "seed": {"type": "integer", "minimum": 0},
+                "timeoutMs": {"type": "integer", "minimum": 1}
+              },
+              "additionalProperties": false,
+              "required": ["module", "steps"]
+            },
+            "project": {"$ref": "#/$defs/path"},
+            "gameDir": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "operation", "arguments", "project"]
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["capabilities"]},
+            "result": {
+              "type": "object",
+              "properties": {"operations": {"type": "array", "items": {"type": "string", "minLength": 1}}, "contractVersion": {"enum": [1]}},
+              "additionalProperties": false,
+              "required": ["operations", "contractVersion"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["project.init"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["project.inspect"]},
+            "result": {"$ref": "#/$defs/inspection"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["game.index"]},
+            "result": {
+              "type": "object",
+              "properties": {"items": {"type": "array", "items": {"$ref": "#/$defs/resource"}}, "nextCursor": {"type": "string", "minLength": 1}},
+              "additionalProperties": false,
+              "required": ["items"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["game.extract"]},
+            "result": {
+              "type": "object",
+              "properties": {"artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}}},
+              "additionalProperties": false,
+              "required": ["artifacts"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["module.list"]},
+            "result": {
+              "type": "object",
+              "properties": {"modules": {"type": "array", "items": {"$ref": "#/$defs/resref"}}},
+              "additionalProperties": false,
+              "required": ["modules"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["module.inspect"]},
+            "result": {"$ref": "#/$defs/inspection"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["module.create"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["module.import"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["module.rename"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["module.remove"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["module.patch"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["resource.list"]},
+            "result": {
+              "type": "object",
+              "properties": {"items": {"type": "array", "items": {"$ref": "#/$defs/resource"}}, "nextCursor": {"type": "string", "minLength": 1}},
+              "additionalProperties": false,
+              "required": ["items"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["resource.inspect"]},
+            "result": {"$ref": "#/$defs/inspection"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["resource.create"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["resource.rename"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["resource.import"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["resource.patch"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["resource.remove"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.list"]},
+            "result": {
+              "type": "object",
+              "properties": {
+                "objects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "object": {"$ref": "#/$defs/placement"},
+                      "kind": {"$ref": "#/$defs/placementKind"},
+                      "transform": {"$ref": "#/$defs/transform"},
+                      "template": {"$ref": "#/$defs/resource"},
+                      "tag": {"type": "string"}
+                    },
+                    "additionalProperties": false,
+                    "required": ["object", "kind", "transform"]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": ["objects"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.place"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.duplicate"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.move"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.patch"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.remove"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.footprint.set"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["scene.path.set"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["room.inspect"]},
+            "result": {
+              "type": "object",
+              "properties": {
+                "room": {"$ref": "#/$defs/resref"},
+                "position": {"$ref": "#/$defs/position"},
+                "edges": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "index": {"type": "integer", "minimum": 0},
+                      "start": {"$ref": "#/$defs/position"},
+                      "end": {"$ref": "#/$defs/position"},
+                      "transitionRoom": {"$ref": "#/$defs/resref"}
+                    },
+                    "additionalProperties": false,
+                    "required": ["index", "start", "end"]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": ["room", "position", "edges"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["room.export-geometry"]},
+            "result": {
+              "type": "object",
+              "properties": {"artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}}},
+              "additionalProperties": false,
+              "required": ["artifacts"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["room.place"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["room.move"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["room.remove"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["room.connect"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["room.import-geometry"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["transition.link"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["dialogue.import"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["dialogue.export"]},
+            "result": {
+              "type": "object",
+              "properties": {"artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}}},
+              "additionalProperties": false,
+              "required": ["artifacts"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["journal.merge"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["table.import"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["globals.declare"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["script.compile"]},
+            "result": {
+              "type": "object",
+              "properties": {
+                "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+                "skipped": {"type": "array", "items": {"$ref": "#/$defs/resref"}}
+              },
+              "additionalProperties": false,
+              "required": ["artifacts", "skipped"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["story.plan"]},
+            "result": {"$ref": "#/$defs/plan"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["project.apply"]},
+            "result": {"$ref": "#/$defs/changeSet"},
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["project.validate"]},
+            "result": {
+              "type": "object",
+              "properties": {"modules": {"type": "array", "items": {"$ref": "#/$defs/resref"}}, "complete": {"type": "boolean"}},
+              "additionalProperties": false,
+              "required": ["modules", "complete"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["project.build"]},
+            "result": {
+              "type": "object",
+              "properties": {
+                "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+                "modules": {"type": "array", "items": {"$ref": "#/$defs/resref"}}
+              },
+              "additionalProperties": false,
+              "required": ["artifacts", "modules"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["build.inspect"]},
+            "result": {
+              "type": "object",
+              "properties": {
+                "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+                "resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}}
+              },
+              "additionalProperties": false,
+              "required": ["artifacts", "resources"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": true},
+            "operation": {"enum": ["playtest.run"]},
+            "result": {
+              "type": "object",
+              "properties": {
+                "completedSteps": {"type": "integer", "minimum": 0},
+                "assertions": {"type": "integer", "minimum": 0},
+                "events": {"type": "array", "items": {"type": "object"}}
+              },
+              "additionalProperties": false,
+              "required": ["completedSteps", "assertions", "events"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "result"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": false},
+            "operation": {
+              "enum": [
+                "capabilities",
+                "project.init",
+                "project.inspect",
+                "game.index",
+                "game.extract",
+                "module.list",
+                "module.inspect",
+                "module.create",
+                "module.import",
+                "module.rename",
+                "module.remove",
+                "module.patch",
+                "resource.list",
+                "resource.inspect",
+                "resource.create",
+                "resource.rename",
+                "resource.import",
+                "resource.patch",
+                "resource.remove",
+                "scene.list",
+                "scene.place",
+                "scene.duplicate",
+                "scene.move",
+                "scene.patch",
+                "scene.remove",
+                "scene.footprint.set",
+                "scene.path.set",
+                "room.inspect",
+                "room.export-geometry",
+                "room.place",
+                "room.move",
+                "room.remove",
+                "room.connect",
+                "room.import-geometry",
+                "transition.link",
+                "dialogue.import",
+                "dialogue.export",
+                "journal.merge",
+                "table.import",
+                "globals.declare",
+                "script.compile",
+                "story.plan",
+                "project.apply",
+                "project.validate",
+                "project.build",
+                "build.inspect",
+                "playtest.run"
+              ]
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "INVALID_REQUEST",
+                    "NOT_FOUND",
+                    "CONFLICT",
+                    "VALIDATION_FAILED",
+                    "BUILD_FAILED",
+                    "TEST_FAILED",
+                    "UNSUPPORTED",
+                    "IO_FAILED"
+                  ]
+                },
+                "message": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false,
+              "required": ["code", "message"]
+            },
+            "revision": {"$ref": "#/$defs/revision"}
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "error"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {"enum": [1]},
+            "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+            "ok": {"const": false},
+            "operation": {"type": "null"},
+            "error": {
+              "type": "object",
+              "properties": {"code": {"enum": ["INVALID_REQUEST"]}, "message": {"type": "string", "minLength": 1}},
+              "additionalProperties": false,
+              "required": ["code", "message"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["version", "diagnostics", "ok", "operation", "error"]
+        }
+      ]
+    }
+  }
+}

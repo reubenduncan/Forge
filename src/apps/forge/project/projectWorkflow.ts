@@ -1,3 +1,5 @@
+import { showToast } from "@/apps/common/notifications/toast";
+import { compileNssSource } from "@/apps/forge/helpers/ForgeNWScriptCompile";
 import { buildProjectFiles } from "./projectBuild";
 import * as KotOR from "@/KotOR";
 import { CacheScope } from "@/enums/resource/CacheScope";
@@ -7,8 +9,8 @@ import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { createSceneSession } from "@/apps/forge/module/newScene";
 import { collectResources, resourceKey, type ModuleResource } from "@/apps/forge/module/moduleExport";
 import { readSceneFolder, isMainResource } from "@/apps/forge/module/sceneFolder";
-import { ProjectSession, PROJECT_FILE, type ProjectSettings, type BuildFormat, type ProjectAsset, listProjectModules, readProjectModule, readModuleDocument, writeProjectModule, readAsset, writeAsset, validResref, assetIdentity, refreshResourceIndex, findResourceFile, defaultResourceDirectory, resourceScope, ignoredResourcePath, projectResourceFilename } from "./projectData";
-import { listProjectDirectory, ensureProjectDirectory, readJson, writeJson, removeProjectFile, writeProjectFile, renameProjectEntry, deleteProjectEntry, validateProjectEntryName } from "./projectDisk";
+import { ProjectSession, loadGlobalAssets, PROJECT_FILE, type ProjectSettings, type BuildFormat, listProjectModules, readProjectModule, readModuleDocument, writeProjectModule, readAsset, writeAsset, validResref, assetIdentity, refreshResourceIndex, findResourceFile, defaultResourceDirectory, resourceScope, ignoredResourcePath, projectResourceFilename } from "./projectData";
+import { listProjectDirectory, ensureProjectDirectory, readProjectFile, readJson, writeJson, removeProjectFile, writeProjectFile, renameProjectEntry, deleteProjectEntry, validateProjectEntryName } from "./projectDisk";
 
 const pendingGlobalWrites = new WeakMap<ProjectSession, Promise<void>>();
 
@@ -125,17 +127,6 @@ async function createModuleFile(project: ProjectSession, name: string) {
     { resref: name, type: RT.pth, buffer: session.payload.pth.getExportBuffer(), part: "main" },
   ];
   await writeProjectModule(project, name, resources, "mod");
-}
-
-async function loadGlobalAssets(project: ProjectSession) {
-  await refreshResourceIndex(project);
-  const assets = new Map<string, ProjectAsset>();
-  for (const entry of project.resourceFiles.values()) {
-    if (entry.module) continue;
-    const resource = await readAsset(project.target, entry.file);
-    assets.set(resourceKey(resource.resref, resource.type), { ...resource, file: entry.file });
-  }
-  project.globalAssets = assets;
 }
 
 async function reloadProjectAssets(project: ProjectSession) {
@@ -328,7 +319,15 @@ export async function buildProject(format?: BuildFormat, all = false) {
       const source = !all && memory
         ? { format: format ?? session.payload.format as BuildFormat, resources: await collectResources(session) }
         : undefined;
-      return await buildProjectFiles(project, all ? undefined : session?.data.name, source);
+      return await buildProjectFiles(project, {
+        compile: compileNssSource,
+        readGame: async (resref, type) => {
+          const override = KotOR.ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(type)?.get(resref);
+          if (override) return override;
+          const key = KotOR.KEYManager.Key?.getFileKey(resref, type);
+          return key ? KotOR.KEYManager.Key.getFileBuffer(key) : undefined;
+        },
+      }, { selected: all ? undefined : session?.data.name, source });
     } finally {
       refreshProject();
     }

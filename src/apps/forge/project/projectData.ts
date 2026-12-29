@@ -1,7 +1,8 @@
+import { readWalkmeshHeader } from "@/odyssey/readWalkmeshHeader";
 import { Vector3, Quaternion } from "three";
-import * as KotOR from "@/KotOR";
-import type { ExportTarget } from "@/apps/forge/helpers/AssetExtraction";
-import type { ModuleResource } from "@/apps/forge/module/moduleExport";
+import { ResourceTypes, GFFObject, LYTObject, BinaryReader, KEYManager } from "@/KotOR";
+import type { ExportTarget } from "@/apps/forge/helpers/exportDisk";
+import { nativeResrefPattern, resourceKey, validNativeResref, type ModuleResource } from "@/apps/forge/module/moduleResource";
 import { createSceneArchives, type ResourcePart } from "@/apps/forge/module/sceneFolder";
 import { readJson, readProjectFile, writeJson, writeProjectFile, listProjectDirectory, removeProjectFile } from "./projectDisk";
 import { toProjectGff, fromProjectGff, isBinaryGff, type JsonGff } from "./gffJson";
@@ -49,11 +50,11 @@ export class ProjectSession {
 
 export const validResref = (name: string) => /^[a-z0-9_]{1,16}$/i.test(name);
 export function assetIdentity(file: string) {
-  const match = /^([a-z0-9_]{1,16})\.([a-z0-9]+)(\.json)?$/i.exec(file);
+  const match = new RegExp(`^(${nativeResrefPattern})\\.([a-z0-9]+)(\\.json)?$`, "i").exec(file);
   if (!match) throw new Error(`Invalid project asset filename "${file}".`);
   const resref = match[1].toLowerCase();
   const ext = match[2].toLowerCase();
-  const type = KotOR.ResourceTypes[ext];
+  const type = ResourceTypes[ext];
   if (typeof type !== "number" || ["rim", "mod", "erf", "sav", "bif", "key", "json"].includes(ext)) {
     throw new Error(`Unsupported project asset "${file}".`);
   }
@@ -61,7 +62,7 @@ export function assetIdentity(file: string) {
 }
 
 export function projectResourcePart(type: number): ResourcePart {
-  const { ifo, are, git } = KotOR.ResourceTypes;
+  const { ifo, are, git } = ResourceTypes;
   return [ifo, are, git].includes(type) ? "main" : "companion";
 }
 
@@ -84,7 +85,7 @@ const resourceFolders: Record<string, string> = {
 };
 
 export function resourceFolder(type: number) {
-  const ext = KotOR.ResourceTypes.getKeyByValue(type);
+  const ext = ResourceTypes.getKeyByValue(type);
   return resourceFolders[ext] ?? "resources";
 }
 
@@ -118,7 +119,7 @@ export function resourceScope(project: ProjectSession, file: string): string | u
 }
 
 export function ignoredResourcePath(project: ProjectSession, file: string) {
-  return ["build", ".git", ...(project.settings.moduleAssetLayout === "type" ? ["models/blender"] : []), ...(project.settings.ignoredResourcePaths ?? [])].some(prefix =>
+  return file === ".forge-cli.lock" || file.startsWith(".forge-cli-stage-") || ["build", ".git", ...(project.settings.moduleAssetLayout === "type" ? ["models/blender"] : []), ...(project.settings.ignoredResourcePaths ?? [])].some(prefix =>
     file === prefix || file.startsWith(prefix + "/")) ||
     /^modules\/[^/]+\/blender(?:\/|$)/.test(file);
 }
@@ -137,7 +138,7 @@ export async function refreshResourceIndex(project: ProjectSession) {
       const module = resourceScope(project, file);
       if (module && !project.moduleNames.has(module)) throw new Error(`Unknown module scope "${module}" for ${file}.`);
       // The module document supplies its own IFO/ARE/GIT and layout.
-      if (!module && [KotOR.ResourceTypes.ifo, KotOR.ResourceTypes.are, KotOR.ResourceTypes.git].includes(identity.type)) continue;
+      if (!module && [ResourceTypes.ifo, ResourceTypes.are, ResourceTypes.git].includes(identity.type)) continue;
       const asset = { file, ...identity, module };
       const key = `${module ?? ""}:${identity.type}:${identity.resref}`;
       const duplicate = identities.get(key);
@@ -150,6 +151,17 @@ export async function refreshResourceIndex(project: ProjectSession) {
   project.resourceFiles = files;
 }
 
+export async function loadGlobalAssets(project: ProjectSession) {
+  await refreshResourceIndex(project);
+  const assets = new Map<string, ProjectAsset>();
+  for (const entry of project.resourceFiles.values()) {
+    if (entry.module) continue;
+    const resource = await readAsset(project.target, entry.file);
+    assets.set(resourceKey(resource.resref, resource.type), { ...resource, file: entry.file });
+  }
+  project.globalAssets = assets;
+}
+
 export function findResourceFile(project: ProjectSession, resref: string, type: number, module?: string) {
   return [...project.resourceFiles.values()].find(asset =>
     asset.module === module && asset.resref === resref.toLowerCase() && asset.type === type);
@@ -160,8 +172,9 @@ function listModuleAssetFiles(project: ProjectSession, name: string) {
 }
 
 export function projectResourceFilename(resource: ModuleResource) {
-  const ext = KotOR.ResourceTypes.getKeyByValue(resource.type);
-  if (!validResref(resource.resref) || !ext) throw new Error("Invalid KotOR resource name.");
+  const ext = ResourceTypes.getKeyByValue(resource.type);
+  if (!ext) throw new Error(`Unsupported KotOR resource type ${resource.type} for "${resource.resref}".`);
+  if (!validNativeResref(resource.resref)) throw new Error(`Invalid KotOR resource name "${resource.resref}.${ext}".`);
   return `${resource.resref.toLowerCase()}.${ext}${isBinaryGff(resource.buffer) ? ".json" : ""}`;
 }
 
@@ -177,7 +190,7 @@ export async function writeAsset(target: ExportTarget, directory: string, resour
   const canonical = projectResourceFilename(resource);
   const file = existingName?.toLowerCase() === canonical.toLowerCase() ? existingName : canonical;
   if (file.toLowerCase().endsWith(".json")) {
-    await writeJson(target, directory ? `${directory}/${file}` : file, toProjectGff(new KotOR.GFFObject(resource.buffer)));
+    await writeJson(target, directory ? `${directory}/${file}` : file, toProjectGff(new GFFObject(resource.buffer)));
   } else {
     await writeProjectFile(target, directory ? `${directory}/${file}` : file, resource.buffer);
   }
@@ -192,24 +205,24 @@ export async function listProjectModules(project: ProjectSession) {
 
 export async function writeProjectModule(project: ProjectSession, name: string, resources: ModuleResource[], format: BuildFormat, retired: ReadonlySet<string> = new Set()) {
   if (!validResref(name)) throw new Error("Module names must be KotOR ResRefs.");
-  const RT = KotOR.ResourceTypes;
+  const RT = ResourceTypes;
   const root = (type: number) => {
     const asset = resources.find(resource => resource.type === type && (type !== RT.ifo || resource.resref === "module"));
-    if (!asset) throw new Error(`Missing module ${KotOR.ResourceTypes.getKeyByValue(type)}.`);
-    return { resref: asset.resref, gff: toProjectGff(new KotOR.GFFObject(asset.buffer)) };
+    if (!asset) throw new Error(`Missing module ${ResourceTypes.getKeyByValue(type)}.`);
+    return { resref: asset.resref, gff: toProjectGff(new GFFObject(asset.buffer)) };
   };
   const ifo = root(RT.ifo);
   const entryArea = String(fromProjectGff(ifo.gff).RootNode.getFieldByLabel("Mod_Entry_Area")?.getValue() ?? "").toLowerCase();
   const areaRoot = (type: number) => {
     const asset = resources.find(resource => resource.type === type && resource.resref.toLowerCase() === entryArea);
     if (!asset) throw new Error(`Missing entry area ${entryArea}.`);
-    return { resref: asset.resref, gff: toProjectGff(new KotOR.GFFObject(asset.buffer)) };
+    return { resref: asset.resref, gff: toProjectGff(new GFFObject(asset.buffer)) };
   };
   const are = areaRoot(RT.are);
   const git = areaRoot(RT.git);
   await refreshResourceIndex(project);
   const layoutResource = resources.find(resource => resource.type === RT.lyt && resource.resref === are.resref);
-  const lyt = layoutResource && new KotOR.LYTObject(layoutResource.buffer);
+  const lyt = layoutResource && new LYTObject(layoutResource.buffer);
   const layout: ProjectModule["layout"] = lyt && {
     resref: layoutResource.resref, filedependancy: lyt.filedependancy,
     rooms: lyt.rooms, tracks: lyt.tracks, obstacles: lyt.obstacles,
@@ -252,10 +265,18 @@ export async function readModuleDocument(project: ProjectSession, name: string):
   return document;
 }
 
-export async function readProjectModule(project: ProjectSession, name: string, forBuild = false) {
+export type ReadGameResource = (resref: string, type: number) => Promise<Uint8Array | undefined>;
+
+const readEditorGameResource: ReadGameResource = async (resref, type) => {
+  const key = KEYManager.Key?.getFileKey(resref, type);
+  return key ? KEYManager.Key.getFileBuffer(key) : undefined;
+};
+
+export async function readProjectModule(project: ProjectSession, name: string, forBuild = false,
+  readStock: ReadGameResource = readEditorGameResource) {
   if (!forBuild) await refreshResourceIndex(project);
   const document = await readModuleDocument(project, name);
-  const RT = KotOR.ResourceTypes;
+  const RT = ResourceTypes;
   const are = fromProjectGff(document.are.gff);
   const rooms = (are.RootNode.getFieldByLabel("Rooms")?.getChildStructs() ?? []).map(room =>
     String(room.getFieldByLabel("RoomName")?.getValue() ?? "").toLowerCase());
@@ -273,8 +294,10 @@ export async function readProjectModule(project: ProjectSession, name: string, f
   const topologyChanged = previousRooms.length !== layoutRooms.length ||
     previousRooms.some((room, i) => room.name.toLowerCase() !== layoutRooms[i]?.name.toLowerCase());
   const remapWalkmesh = (resref: string, input: Uint8Array) => {
-    const mesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(input));
-    const { edgesCount, offsetToEdges } = mesh.header;
+    const { fileType, version, edgesCount, offsetToEdges } = readWalkmeshHeader(new BinaryReader(input));
+    if (fileType !== "BWM " || version !== "V1.0" || (edgesCount && offsetToEdges + edgesCount * 8 > input.length)) {
+      throw new Error(`Invalid walkmesh edge table for ${resref}.`);
+    }
     const buffer = input.slice();
     const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     let changed = false;
@@ -295,17 +318,17 @@ export async function readProjectModule(project: ProjectSession, name: string, f
   const keys = new Set<string>();
   const add = (resource: ModuleResource) => {
     const key = `${resource.type}:${resource.resref.toLowerCase()}`;
-    if (!validResref(resource.resref) || keys.has(key)) throw new Error(`Duplicate or invalid module resource "${resource.resref}".`);
+    if (!validNativeResref(resource.resref) || keys.has(key)) throw new Error(`Duplicate or invalid module resource "${resource.resref}".`);
     keys.add(key);
     resources.push(resource);
   };
   for (const kind of ["ifo", "are", "git"] as const) {
     const asset = document[kind];
-    add({ resref: asset.resref, type: KotOR.ResourceTypes[kind], buffer: fromProjectGff(asset.gff).getExportBuffer(), part: "main" });
+    add({ resref: asset.resref, type: ResourceTypes[kind], buffer: fromProjectGff(asset.gff).getExportBuffer(), part: "main" });
   }
   {
     const source = document.layout;
-    const layout = new KotOR.LYTObject();
+    const layout = new LYTObject();
     const position = (value: { x: number; y: number; z: number }) => new Vector3(value.x, value.y, value.z);
     layout.filedependancy = source?.filedependancy ?? "";
     layout.rooms = layoutRooms.map(room => ({ ...room, position: position(room.position) }));
@@ -337,8 +360,7 @@ export async function readProjectModule(project: ProjectSession, name: string, f
     // A changed LYT index requires a module-local copy of any affected WOK.
     for (const resref of roomNames) {
       if (keys.has(`${RT.wok}:${resref}`) || project.globalAssets.has(`${RT.wok}:${resref}`)) continue;
-      const key = KotOR.KEYManager.Key?.getFileKey(resref, RT.wok);
-      const original = key && await KotOR.KEYManager.Key.getFileBuffer(key);
+      const original = await readStock(resref, RT.wok);
       if (!original?.length) continue;
       const buffer = remapWalkmesh(resref, original);
       if (buffer !== original) add({ resref, type: RT.wok, buffer, part: "companion" });

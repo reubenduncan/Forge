@@ -408,8 +408,8 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
     {loading && <p className="p-3 text-xs">Loading dialogue…</p>}
     {!source && <p className="p-3 text-xs text-muted-foreground">Select a .dlg file in Game Files or open one here.</p>}
     {root && tree && <fieldset disabled={!editable || saving} className="min-h-0 min-w-0 flex-1 overflow-hidden">
-      <ResizablePanelGroup direction="vertical">
-        <ResizablePanel defaultSize={44} minSize={18}>
+      <ResizablePanelGroup direction="vertical" autoSaveId="forge-dialogue-editor">
+        <ResizablePanel id="dialogue-tree" defaultSize={44} minSize={18}>
           <div className="flex h-full flex-col overflow-auto">
             {tree.rows.map((row, i) => {
               if (hiddenDepth !== undefined && row.depth > hiddenDepth) return null;
@@ -509,8 +509,8 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
             </ContextMenu.Root>
           </div>
         </ResizablePanel>
-        <ResizableHandle withHandle />
-        <ResizablePanel defaultSize={56} minSize={18}>
+        <ResizableHandle aria-label="Resize dialogue tree and node editor" />
+        <ResizablePanel id="dialogue-node" defaultSize={56} minSize={18}>
           <div className="h-full overflow-auto">
             {selected ? <NodeDetails key={selected.incoming?.link.uuid ?? selected.node.uuid} root={root} selected={selected}
               change={change} select={select} active={active} /> : <p className="p-3 text-xs text-muted-foreground">Select a node to edit it.</p>}

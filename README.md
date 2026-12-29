@@ -173,6 +173,10 @@ Notes:
 | `npm run test` | Run the Jest test suite |
 | `npm run typedoc` | Generate API docs into the `wiki/` folder |
 
+### Forge automation
+
+The [Forge terminal and local API specification](specs/FORGE-CLI.md) describes the implemented terminal workflow, the v1 command contract, and the remaining gaps in headless automation. Run `scripts/forge capabilities` to list the available commands. The [Forge agent skill](.agents/skills/forge/SKILL.md) covers storyline assembly and verification.
+
 ## Screenshots
 
 <div align="center">

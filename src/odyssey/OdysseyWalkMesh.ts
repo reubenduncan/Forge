@@ -1,3 +1,4 @@
+import { readWalkmeshHeader } from "@/odyssey/readWalkmeshHeader";
 import * as THREE from "three";
 import { WalkmeshEdge } from "@/odyssey/WalkmeshEdge";
 import { BinaryReader } from "@/utility/binary/BinaryReader";
@@ -488,31 +489,7 @@ export class OdysseyWalkMesh {
   }
 
   readHeader(){
-
-    return {
-      fileType: this.wokReader.readChars(4),
-      version: this.wokReader.readChars(4),
-      walkMeshType: this.wokReader.readUInt32(),
-      reserved: this.wokReader.readBytes(48),
-      position: new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
-      verticesCount: this.wokReader.readUInt32(),
-      offsetToVertices: this.wokReader.readUInt32(),
-      facesCount: this.wokReader.readUInt32(),
-      offsetToFaces: this.wokReader.readUInt32(),
-      offsetToWalkTypes: this.wokReader.readUInt32(),
-      offsetToNormalizedInvertedNormals: this.wokReader.readUInt32(),
-      offsetToFacePlanesCoefficien: this.wokReader.readUInt32(),
-      aabbCount: this.wokReader.readUInt32(),
-      offsetToAABBs: this.wokReader.readUInt32(),
-      unknownEntry: this.wokReader.readUInt32(),
-      walkableFacesEdgesAdjacencyMatrixCount: this.wokReader.readUInt32(),
-      offsetToWalkableFacesEdgesAdjacencyMatrix: this.wokReader.readUInt32(),
-      edgesCount: this.wokReader.readUInt32(),
-      offsetToEdges: this.wokReader.readUInt32(),
-      perimetersCount: this.wokReader.readUInt32(),
-      offsetToPerimeters: this.wokReader.readUInt32()
-    }
-
+    return readWalkmeshHeader(this.wokReader);
   }
 
   sign(p1: any, p2: any, p3: any){

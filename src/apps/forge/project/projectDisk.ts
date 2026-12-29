@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { writeFile, type ExportTarget } from "@/apps/forge/helpers/AssetExtraction";
+import { writeFile, type ExportTarget } from "@/apps/forge/helpers/exportDisk";
 
 function segments(relative: string) {
   const parts = relative.split("/").filter(Boolean);

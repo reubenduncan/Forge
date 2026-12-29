@@ -1,6 +1,7 @@
+import { nativeResrefPattern } from "./moduleResource";
 import * as fs from "fs";
 import * as path from "path";
-import * as KotOR from "@/apps/forge/KotOR";
+import { ResourceTypes, GFFObject, RIMObject, ERFObject } from "@/KotOR";
 
 export const SCENE_MANIFEST = "forge-scene.json";
 export type ResourcePart = "main" | "companion" | "dialogue";
@@ -10,7 +11,7 @@ export interface SceneFolderManifest {
 }
 
 export function isMainResource(type: number) {
-  const { ifo, are, git, lyt, vis, wok, pth } = KotOR.ResourceTypes;
+  const { ifo, are, git, lyt, vis, wok, pth } = ResourceTypes;
   return [ifo, are, git, lyt, vis, wok, pth].includes(type);
 }
 
@@ -44,13 +45,13 @@ export async function readSceneFolder(directory: string, handle?: FileSystemDire
   const manifest: SceneFolderManifest | undefined = manifestReader
     ? JSON.parse(new TextDecoder().decode(await manifestReader()))
     : undefined;
-  const rt = KotOR.ResourceTypes;
+  const rt = ResourceTypes;
   const groups = { main: [], companion: [], dialogue: [] } as Record<
     ResourcePart, { resref: string; type: number; buffer: Uint8Array }[]
   >;
   const keys = new Set<string>();
   for (const [filename, read] of files) {
-    const match = /^([a-z0-9_]{1,16})\.([a-z0-9_]+)$/.exec(filename);
+    const match = new RegExp(`^(${nativeResrefPattern})\\.([a-z0-9_]+)$`).exec(filename);
     if (!match || ["rim", "mod", "erf", "sav", "bif", "key", "json"].includes(match[2])) continue;
     const [, resref, extension] = match;
     const type: unknown = rt[extension];
@@ -67,25 +68,25 @@ export async function readSceneFolder(directory: string, handle?: FileSystemDire
 }
 
 export async function createSceneArchives(groups: Record<ResourcePart, { resref: string; type: number; buffer: Uint8Array }[]>, name?: string) {
-  const rt = KotOR.ResourceTypes;
+  const rt = ResourceTypes;
   const ifoResource = groups.main.find(resource => resource.type === rt.ifo && resource.resref === "module");
   if (!ifoResource || ifoResource.buffer.length < 56) throw new Error("The scene folder needs a valid module.ifo.");
-  const ifo = new KotOR.GFFObject(ifoResource.buffer);
+  const ifo = new GFFObject(ifoResource.buffer);
   const area = String(ifo.RootNode.getFieldByLabel("Mod_Entry_Area")?.getValue() ?? "").toLowerCase();
   if (!area || ![rt.are, rt.git].every(type => groups.main.some(resource =>
     resource.type === type && resource.resref === area && resource.buffer.length >= 56))) {
     throw new Error(`The scene folder needs the .are and .git named by module.ifo (${area || "entry area missing"}).`);
   }
 
-  const archive = await new KotOR.RIMObject(KotOR.RIMObject.build(groups.main)).load();
-  const companion = await new KotOR.RIMObject(KotOR.RIMObject.build(groups.companion)).load();
-  const archives: (KotOR.RIMObject | KotOR.ERFObject)[] = [archive, companion];
-  let dialogueArchive: KotOR.ERFObject | undefined;
+  const archive = await new RIMObject(RIMObject.build(groups.main)).load();
+  const companion = await new RIMObject(RIMObject.build(groups.companion)).load();
+  const archives: (RIMObject | ERFObject)[] = [archive, companion];
+  let dialogueArchive: ERFObject | undefined;
   if (groups.dialogue.length) {
-    const erf = new KotOR.ERFObject();
+    const erf = new ERFObject();
     erf.header.fileType = "ERF ";
     for (const { resref, type, buffer } of groups.dialogue) erf.addResource(resref, type, buffer);
-    dialogueArchive = await new KotOR.ERFObject(erf.getExportBuffer()).load();
+    dialogueArchive = await new ERFObject(erf.getExportBuffer()).load();
     archives.push(dialogueArchive);
   }
   return { archive, archives, dialogueArchive, area, name };

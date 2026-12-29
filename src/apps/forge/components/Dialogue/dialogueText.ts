@@ -1,5 +1,5 @@
 import * as KotOR from "@/KotOR";
-import { blankDialogue } from "./dialogueSource";
+import { blankDialogue } from "./blankDialogue";
 import { addLink, appendNode, branches, nodes, nodeText, opposite, setField, type DialogueLink, type NodeKind, type NodeRef } from "./dialogueGraph";
 
 const DT = KotOR.GFFDataType;

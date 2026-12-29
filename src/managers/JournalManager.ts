@@ -63,29 +63,21 @@ export class JournalManager {
     return 0;
   }
 
-  static AddJournalQuestEntry(szPlotID: string = '', state: number = 0, allowOverrideHigher: boolean = false): boolean {
-    if(JournalManager.PlotExists(szPlotID)){
-      GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.JOURNAL_ENTRY_ADDED);
-      let entry = JournalManager.GeJournalEntryByTag(szPlotID);
-      if(entry){
-        if(entry.state > state && allowOverrideHigher){
-          entry.state = state;
-        }else {
-          entry.state = state;
-        }
-        // entry.date; //TODO
-        // entry.time ; //TODO
-        entry.load();
-      }else{
-        entry = new JournalEntry();
-        entry.plot_id = szPlotID;
-        entry.state = state;
-        entry.date = 0; //TODO
-        entry.time = 0; //TODO
-        entry.load();
-      }
+  static AddJournalQuestEntry(szPlotID = '', state = 0, allowOverrideHigher = false): boolean {
+    const category = JournalManager.GetCategoryByTag(szPlotID);
+    if (!category?.getEntryById(state)) return false;
+
+    let entry = JournalManager.GeJournalEntryByTag(szPlotID);
+    if (entry && (entry.state === state || (entry.state > state && !allowOverrideHigher))) return false;
+    if (!entry) {
+      entry = new JournalEntry();
+      entry.plot_id = szPlotID;
+      JournalManager.AddEntry(entry);
     }
-    return false;
+    entry.state = state;
+    entry.load();
+    GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.JOURNAL_ENTRY_ADDED);
+    return true;
   }
 
   static RemoveJournalQuestEntry(szPlotID: string = ''): boolean {
@@ -98,13 +90,8 @@ export class JournalManager {
     return false;
   }
 
-  static PlotExists(szPlotID: string = ''): boolean {
-    const plotTable = TwoDAManager.datatables.get('plot');
-    const plot = plotTable.getRowByColumnAndValue('label', szPlotID.toLocaleLowerCase());
-    if(plot){
-      return true;
-    }
-    return false;
+  static PlotExists(szPlotID = ''): boolean {
+    return !!JournalManager.GetCategoryByTag(szPlotID);
   }
 
   static LoadJournal(){

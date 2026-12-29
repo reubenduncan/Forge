@@ -1,0 +1,120 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: #e4e7ed;
+  background: #1c1c1c;
+}
+
+body {
+  margin: 0;
+}
+
+.forge-launcher {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 24px;
+  box-sizing: border-box;
+
+  .forge-launcher-brand, .forge-launcher-actions, button, a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 24px;
+  }
+
+  h2 {
+    margin: 24px 0 8px;
+    font-size: 15px;
+  }
+
+  .forge-launcher-actions {
+    align-items: end;
+    flex-wrap: wrap;
+    margin-top: 20px;
+  }
+
+  label {
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  button, a, select {
+    box-sizing: border-box;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid #454950;
+    border-radius: 5px;
+    background: #282b30;
+    color: inherit;
+    font: inherit;
+  }
+
+  button, a {
+    cursor: pointer;
+    text-decoration: none;
+
+    &:hover:not(:disabled) {
+      border-color: #57a5dd;
+      background: #313d49;
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    &.primary {
+      background: #175981;
+      border-color: #2876a6;
+    }
+  }
+
+  .forge-launcher-projects {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+
+    button {
+      width: 100%;
+      text-align: left;
+      padding: 8px 12px;
+    }
+
+    svg, .project-game {
+      flex-shrink: 0;
+    }
+
+    .project-details {
+      min-width: 0;
+      flex: 1;
+      display: grid;
+
+      span, strong {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      span {
+        color: #aeb6c0;
+        font-size: 12px;
+      }
+    }
+  }
+
+  .empty-projects, .project-game {
+    color: #aeb6c0;
+  }
+
+  [role="alert"] {
+    overflow-wrap: anywhere;
+    color: #ffadad;
+  }
+}

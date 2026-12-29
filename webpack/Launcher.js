@@ -41,7 +41,7 @@ module.exports = (name, color) => ({
     new CopyPlugin({
       patterns: [
         { from: "src/assets/launcher", to: "" },
-        { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
+        { from: "src/assets/icons/forge/icon.ico", to: "favicon.ico" },
       ],
     }),
     ...(isProd ? [new MiniCssExtractPlugin({

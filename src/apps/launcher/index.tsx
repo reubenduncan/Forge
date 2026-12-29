@@ -1,249 +1,96 @@
-import { showToast } from "@/apps/common/notifications/toast";
-import React, { useEffect, useMemo, useState } from "react";
-import ReactDOM from "react-dom/client";
-import "@/apps/launcher/app.scss";
-import { AppProvider, useApp } from "@/apps/launcher/context/AppContext";
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { FolderOpen, ArrowUpRight } from "lucide-react";
+import type { RecentForgeProject } from "@/electron/recentProjectTypes";
+import forgeIcon from "@/assets/icons/forge/icon.png";
+import "./projects.scss";
 
-import { ApplicationEnvironment } from "@/enums/ApplicationEnvironment";
-import { ConfigClient } from "@/utility/ConfigClient";
-import { CategoryMenuItem } from "@/apps/launcher/components/CategoryMenuItem";
-import { ProfileTabContent } from "@/apps/launcher/components/ProfileTabContent";
-import { ApplicationProfile } from "@/utility/ApplicationProfile";
-import { Launcher } from "@/apps/launcher/context/Launcher";
-import { CommunityTabContent } from "@/apps/launcher/components/CommunityTabContent";
-import DiscordWidget from "@/apps/launcher/components/DiscordWidget";
-import { NeedKotorPanel } from "@/apps/common/components/needKotor/NeedKotorPanel";
-
-(window as any).Launcher = Launcher;
-
-(window as any).ConfigClient = ConfigClient;
-
-ApplicationProfile.InitEnvironment();
-
-const App = function() {
-  const appContext = useApp();
-  const [appReady, setAppReady] = useState<boolean>(false);
+function Launcher() {
+  const desktop = !!window.electron;
+  const [projects, setProjects] = useState<RecentForgeProject[]>([]);
+  const [game, setGame] = useState<RecentForgeProject["game"]>("kotor");
+  const [gameDirectory, setGameDirectory] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    const showLaunchError = (event: Event) => {
-      const message = (event as CustomEvent<unknown>).detail;
-      if (typeof message === "string") showToast(message, { kind: "error" });
+    if (!desktop) return;
+    const refresh = () => {
+      void window.electron.getRecentForgeProjects().then(setProjects)
+        .catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
     };
-    window.addEventListener("kotor-launch-error", showLaunchError);
-    return () => window.removeEventListener("kotor-launch-error", showLaunchError);
-  }, []);
-
-  const [selectedProfileValue, setSelectedProfile] = appContext.selectedProfile;
-  const [profileCategoriesValue, setProfilesCategories] = appContext.profileCategories;
-  const [backgroundImageValue, setBackgroundImage] = appContext.backgroundImage;
-  const [discordWidgetOpen, setDiscordWidgetOpen] = appContext.discordWidgetOpen;
-  const [showMenuTopRight, setShowMenuTopRight] = useState(ApplicationProfile.ENV != ApplicationEnvironment.BROWSER);
-
-  const [selectedTab, setSelectedTab] = useState('apps');
-
-  let tabRefs: React.RefObject<any>[] = Array(Object.values(profileCategoriesValue).reduce((acc, cat: any) => {
-    return acc + cat.profiles.length;
-  }, 0)).fill(0).map(i=> React.createRef());
-
-  let resizeEndTimeout: ReturnType<typeof setTimeout>;
-  const onResizeEnd = () => {
-    console.log('end');
-    ConfigClient.set(['Launcher', 'width'], window.outerWidth);
-    ConfigClient.set(['Launcher', 'height'], window.outerHeight);
-    console.log(tabRefs);
-  };
-
-  const onResize = () => {
-    clearTimeout(resizeEndTimeout);
-    resizeEndTimeout = setTimeout(onResizeEnd, 100);
-  };
-
-  const onFocus = () => {
-    Launcher.InitProfiles().then( () => {
-      setProfilesCategories(Launcher.AppCategories);
-      setSelectedProfile(
-        Launcher.GetProfileByKey(
-          ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
-        )
-      );
-      document.body.style.display = '';
-      // getProfileByKey();
-    })
-  };
-
-  const onFullscreenChange = (event: Event) => {
-    console.log(document.fullscreenElement);
-    console.log("FULL SCREEN CHANGE", event)
-    if(document.fullscreenElement == null){
-      if(event.target instanceof HTMLVideoElement){
-        event.target.volume = 0;
-        event.target.loop = true;
-        if(event.target.currentTime == event.target.duration){
-          event.target.currentTime = 0;
-        }
-        event.target.play();
-      }
-    }
-  };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [desktop]);
 
   useEffect(() => {
-    console.log('sp', selectedProfileValue, tabRefs);
+    if (!desktop) return;
+    let active = true;
+    setGameDirectory(undefined);
+    void window.electron.getGameDirectory(game)
+      .then(directory => { if (active) setGameDirectory(directory); })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
+    return () => { active = false; };
+  }, [desktop, game]);
 
-    if(!selectedProfileValue) return;
-    if(!tabRefs[selectedProfileValue.id]?.current) return;
-
-    tabRefs[selectedProfileValue.id].current.showTab();
-  }, [selectedProfileValue])
-
-  //on-mount
-  useEffect(() => {
-    console.log(tabRefs);
-    window.addEventListener('resize', onResize);
-    setShowMenuTopRight(!(ApplicationProfile.ENV == ApplicationEnvironment.BROWSER));
-    Launcher.InitProfiles().then( () => {
-      setProfilesCategories(Launcher.AppCategories);
-      setSelectedProfile(
-        Launcher.GetProfileByKey(
-          ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
-        )
-      );
-      document.body.style.display = '';
-      tabRefs = Array(Object.values(Launcher.AppCategories).reduce((acc, cat: any) => {
-        return acc + cat.profiles.length;
-      }, 0)).fill(0).map(i=> React.createRef());
-      console.log(tabRefs);
-      setAppReady(true);
-    })
-
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    //on-unmount
-    return () => {
-      // console.log('destruct');
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('fullscreenchange', onFullscreenChange);
-      clearTimeout(resizeEndTimeout);
+  const run = async (action: () => Promise<void>) => {
+    setError("");
+    setBusy(true);
+    try {
+      await action();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
     }
-  }, []);
+  };
 
-  useEffect(() => {
-    // console.log('cat', appContext.profileCategories);
-  }, [appContext.profileCategories])
-
-  const onBtnMinimize = (e: React.MouseEvent<HTMLDivElement>) => {
-    // e.preventDefault();
-    if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-      window.electron.minimize();
+  const openFolder = () => run(async () => {
+    const choice = await window.dialog.showOpenDialog({
+      title: "Open or Create Forge Project",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (!choice.canceled && choice.filePaths[0]) {
+      await window.electron.launchForge(choice.filePaths[0], game);
     }
-  }
-  const onBtnMaximize = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-      window.electron.maximize();
-    }
-  }
-  const onBtnClose = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-      window.close();
-    }
-  }
+  });
 
-  const onTabClicked = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault();
-    const tabId = e.currentTarget.href.split('#').pop();
-    if(!tabId){ return; }
-    setSelectedTab(tabId);
-  }
-
-  const onDiscordToggle = (e: React.MouseEvent<HTMLLIElement>) => {
-    e.preventDefault();
-    setDiscordWidgetOpen(!discordWidgetOpen);
-  }
-
-  return (
-    <>
-      <div id="container" className={`${appReady ? 'ready': ''} ${discordWidgetOpen ? 'discord_widget_open' : ''}`} style={{'backgroundImage': `url("${backgroundImageValue}")`}}>
-        <div className="launcher-menu">
-          <h1 className="sr-only">KotOR.js Web Launcher</h1>
-          <div className="launcher-menu-background"></div>
-          <div className="menu-accent"><div className="inner"></div></div>
-          <ul className="top-nav">
-            <li className="tab-btn nav-logo"><img src="images/kotor-js-logo.png" alt="KotOR.js" /></li>
-            <li className="tab-btn"><a href="#apps" onClick={onTabClicked}>Apps</a></li>
-            <li className="tab-btn"><a href="#community" onClick={onTabClicked}>Community</a></li>
-            <li className="tab-btn"><a href="#buy" onClick={onTabClicked}>Need KotOR?</a></li>
-            <li
-              className="tab-btn discord-toggle"
-              role="button"
-              aria-label={discordWidgetOpen ? "Hide Discord" : "Show Discord"}
-              onClick={onDiscordToggle}
-              title={discordWidgetOpen ? "Hide Discord" : "Show Discord"}
-            >
-              <i className={`fab fa-discord ${discordWidgetOpen ? 'active' : ''}`}></i>
-            </li>
-          </ul>
-          {showMenuTopRight && (
-            <div id="launcher-menu-top-right" className="launcher-menu-top-right">
-              <div className="launcher-min" role="button" aria-label="Minimize window" title="Minimize Window" onClick={onBtnMinimize}><i className="fas fa-window-minimize"></i></div>
-              <div className="launcher-max" role="button" aria-label="Maximize window" title="Maximize Window" onClick={onBtnMaximize}><i className="far fa-clone"></i></div>
-              <div className="launcher-close" role="button" aria-label="Close window" title="Close Window" onClick={onBtnClose}><i className="fas fa-times"></i></div>
-            </div>
-          )}
-        </div>
-        <div className="tab-host">
-          {(selectedTab == 'apps' && <div className="tab selected">
-            <h2 className="sr-only">Apps</h2>
-            <div className="launcher-options">
-              {Object.values(profileCategoriesValue).map((category: any, i: number) => {
-                return (
-                  <CategoryMenuItem category={category} key={`cat-menu-item-${i}`}></CategoryMenuItem>
-                )
-              })}
-            </div>
-            <div className="launcher-contents">
-              {Object.values(profileCategoriesValue).map((category: any, index: number) => {
-                return (
-                  category.profiles.map((profile: any, index: number) => {
-                    return (
-                      <ProfileTabContent ref={tabRefs[profile.id]} profile={profile} active={selectedProfileValue == profile ? true : false} key={`profile-content-item-${profile.id}`}></ProfileTabContent>
-                    )
-                  })
-                )
-              })}
-            </div>
-          </div>)}
-          {(selectedTab == 'community' && <div className="tab selected">
-            <h2 className="sr-only">Community</h2>
-            <div className="launcher-contents full-width">
-              <CommunityTabContent />
-            </div>
-          </div>)}
-          {(selectedTab == 'buy' && <div className="tab selected">
-            <h2 className="sr-only">Need KotOR?</h2>
-            <div className="launcher-contents full-width">
-              <div className="panel scroll-y need-kotor-buy-panel">
-                <NeedKotorPanel variant="full" />
-              </div>
-            </div>
-          </div>)}
-          <div className="version">{process.env.VERSION}</div>
-        </div>
-        <DiscordWidget serverId="739590575359262792" />
-      </div>
-    </>
-  );
-
+  return <main className="forge-launcher">
+    <header className="forge-launcher-brand">
+      <img src={forgeIcon} alt="" width={44} height={44} />
+      <h1>KotOR Forge</h1>
+    </header>
+    <div className="forge-launcher-actions">
+      <label>Game for new projects
+        <select disabled={busy} value={game} onChange={event => setGame(event.currentTarget.value as RecentForgeProject["game"])}>
+          <option value="kotor">Knights of the Old Republic</option>
+          <option value="tsl">The Sith Lords</option>
+        </select>
+      </label>
+      {desktop ? <>
+        <button type="button" className="primary" disabled={busy} onClick={() => void openFolder()}><FolderOpen size={16} /> Open Project Folder</button>
+        <button type="button" disabled={busy} onClick={() => void run(() => window.electron.launchForge(undefined, game))}>Open Forge</button>
+        <button type="button" disabled={busy} title={gameDirectory} onClick={() => void run(async () => {
+          const directory = await window.electron.locate_game_directory({ key: game });
+          if (directory) setGameDirectory(directory);
+        })}>Game Directory…</button>
+      </> : <a className="primary" href={`../forge/?key=${game}`}>Open Forge <ArrowUpRight size={16} /></a>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {desktop && <section aria-labelledby="recent-projects">
+      <h2 id="recent-projects">Recent Projects</h2>
+      {projects.length ? <ul className="forge-launcher-projects">
+        {projects.map(project => <li key={project.path}>
+          <button type="button" disabled={busy} onClick={() => void run(() => window.electron.launchForge(project.path))}>
+            <FolderOpen size={18} />
+            <span className="project-details"><strong>{project.name}</strong><span title={project.path}>{project.path}</span></span>
+            <span className="project-game">{project.game === "tsl" ? "TSL" : "KotOR"}</span>
+          </button>
+        </li>)}
+      </ul> : <p className="empty-projects">Open a project folder to get started.</p>}
+    </section>}
+  </main>;
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
-( async () => {
-  (window as any).launcherView = root.render(
-    <React.StrictMode>
-      <AppProvider>
-        <App />
-      </AppProvider>
-    </React.StrictMode>
-  );
-})();
+createRoot(document.getElementById("root")!).render(<Launcher />);

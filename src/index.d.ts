@@ -12,13 +12,16 @@ declare module '*.html' {
 }
 
 interface ElectronContextBridge {
+  openExternal: (url: string) => Promise<void>;
   openForgeRoomInBlender: (script: string) => Promise<void>;
   isMac: () => boolean;
   minimize: (profile?: any) => Promise<any>;
   maximize: (profile?: any) => Promise<any>;
   getGameDirectory: (key: string) => Promise<string | undefined>;
   locate_game_directory: (profile: any) => Promise<string | undefined>;
-  launchProfile: (profile: any) => Promise<any>;
+  launchForge: (project?: string, game?: "kotor" | "tsl") => Promise<void>;
+  getRecentForgeProjects: () => Promise<import("./electron/recentProjectTypes").RecentForgeProject[]>;
+  rememberForgeProject: (project: string) => Promise<void>;
 }
 
 interface DialogContextBridge extends Electron.Dialog {

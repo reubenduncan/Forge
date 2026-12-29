@@ -3,10 +3,6 @@ import * as fs from "fs";
 
 const query = new URLSearchParams(window.location.search);
 
-ipcRenderer.on('launch-error', (_event, message: string) => {
-  if (typeof message === 'string') window.dispatchEvent(new CustomEvent('kotor-launch-error', { detail: message }));
-});
-
 contextBridge.exposeInMainWorld(
   'dialog', 
   {
@@ -165,11 +161,9 @@ contextBridge.exposeInMainWorld(
     },
     getGameDirectory: (key: string) => ipcRenderer.invoke('get-game-directory', key),
     locate_game_directory: (profile: any) => ipcRenderer.invoke('locate-game-directory', profile),
-    launchProfile: (profile: any) => {
-      ipcRenderer.send('launch_profile', profile);
-    },
-    openExternal: (src: string, options: any) => {
-      shell.openExternal(src, options);
-    },
+    launchForge: (project?: string, game?: "kotor" | "tsl") => ipcRenderer.invoke("forge-launch", project, game),
+    getRecentForgeProjects: () => ipcRenderer.invoke("forge-recent-projects"),
+    rememberForgeProject: (project: string) => ipcRenderer.invoke("forge-remember-project", project),
+    openExternal: (src: string, options?: Electron.OpenExternalOptions) => shell.openExternal(src, options),
   }
 );

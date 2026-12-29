@@ -1,5 +1,6 @@
+import type { RecentForgeProject } from "@/electron/recentProjectTypes";
 import { showToast } from "@/apps/common/notifications/toast";
-import { chooseProject, newProjectModule, importProjectModule, saveProjectScene, buildProject } from "@/apps/forge/project/projectWorkflow";
+import { openProjectDirectory, chooseProject, newProjectModule, importProjectModule, saveProjectScene, buildProject } from "@/apps/forge/project/projectWorkflow";
 import { compileSceneScripts } from "@/apps/forge/module/compileSceneScripts";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/apps/forge/ui/dialog";
 import { useSceneHistory } from "@/apps/forge/scene/useSceneHistory";
@@ -15,6 +16,9 @@ import {
   MenubarItem,
   MenubarSeparator,
   MenubarShortcut,
+  MenubarSub,
+  MenubarSubTrigger,
+  MenubarSubContent,
 } from "@/apps/forge/ui/menubar";
 import { useForgeStore } from "@/apps/forge/store/forgeStore";
 import * as KotOR from "@/apps/forge/KotOR";
@@ -77,14 +81,34 @@ export const ForgeMenuBar: React.FC = () => {
   const isElectron =
     KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON;
 
+  const game = useForgeStore(state => state.gameKey);
+  const [recentProjects, setRecentProjects] = React.useState<RecentForgeProject[]>([]);
+  const refreshRecentProjects = () => {
+    if (isElectron) void window.electron.getRecentForgeProjects()
+      .then(setRecentProjects).catch(error => showToast(error, { kind: "error" }));
+  };
+
   return (<>
-    <Menubar className="border-none bg-transparent px-1">
-      <MenubarMenu>
+    <Menubar className="border-none bg-transparent px-1" onValueChange={value => { if (value === "file") refreshRecentProjects(); }}>
+      <MenubarMenu value="file">
         <MenubarTrigger>File</MenubarTrigger>
         <MenubarContent>
           <MenubarItem disabled={playMode || exporting || compiling || projectBusy || isPreviewMode()} onSelect={() => void run(chooseProject)}>
             Open Project…
           </MenubarItem>
+          {isElectron && <MenubarSub>
+            <MenubarSubTrigger disabled={playMode || exporting || compiling || projectBusy}>Open Recent</MenubarSubTrigger>
+            <MenubarSubContent>
+              {recentProjects.length ? recentProjects.map(project =>
+                <MenubarItem key={project.path} title={project.path} onSelect={() => void run(() =>
+                  project.game === game ? openProjectDirectory({ path: project.path }, true) :
+                    window.electron.launchForge(project.path))}>
+                  <span className="max-w-64 truncate">{project.name}</span>
+                  <MenubarShortcut>{project.game === "tsl" ? "TSL" : "KotOR"}</MenubarShortcut>
+                </MenubarItem>
+              ) : <MenubarItem disabled>No recent projects</MenubarItem>}
+            </MenubarSubContent>
+          </MenubarSub>}
           <MenubarItem disabled={disabled} onSelect={() => {
             setNewModuleName("new_module");
             setNewModuleError("");
@@ -137,12 +161,15 @@ export const ForgeMenuBar: React.FC = () => {
       <MenubarMenu>
         <MenubarTrigger>Help</MenubarTrigger>
         <MenubarContent>
-          <MenubarItem
-            onSelect={() =>
-              window.open("https://github.com/KobaltBlu/KotOR.js", "_blank")
+          <MenubarItem onSelect={() => {
+            const url = "https://github.com/reubenduncan/Forge";
+            if (window.electron?.openExternal) {
+              void window.electron.openExternal(url).catch(error => showToast(error, { kind: "error" }));
+            } else {
+              window.open(url, "_blank", "noopener,noreferrer");
             }
-          >
-            KotOR.js on GitHub
+          }}>
+            Forge on GitHub
           </MenubarItem>
         </MenubarContent>
       </MenubarMenu>

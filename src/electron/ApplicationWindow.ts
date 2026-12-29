@@ -2,25 +2,21 @@ import { BrowserWindow } from "electron";
 import * as path from "path";
 import { WindowManager } from "./WindowManager";
 import Main from "./Main";
+import { forgeIcon } from "./forgeIcon";
+import type { RecentForgeProject } from "./recentProjectTypes";
 
 export class ApplicationWindow {
 
   browserWindow: BrowserWindow;
-  profile: any;
-
-  constructor(profile: any = {}){
-    // The launcher uses the selected game's key for Forge.
-    const isForge = profile.launch.path === 'forge/index.html';
-    // Create the browser window.
+  constructor(game: RecentForgeProject["game"], projectPath?: string) {
     this.browserWindow = new BrowserWindow({
-      width: profile.width ? profile.width : 1200, 
-      height: profile.height ? profile.height : 600,
-      fullscreen: profile.settings?.fullscreen.value != undefined ? profile.settings?.fullscreen.value : profile.settings?.fullscreen.defaultValue,
-      // Saved Forge launcher profiles may still request a frameless window.
-      frame: isForge || !profile.launch.frameless,
-      title: profile.name,
-      backgroundColor: profile.launch.backgroundColor,
-      autoHideMenuBar: false,
+      width: 1200,
+      height: 800,
+      frame: true,
+      title: "KotOR Forge",
+      icon: forgeIcon(Main.ApplicationPath),
+      backgroundColor: "#1c1c1c",
+      autoHideMenuBar: true,
       webPreferences: {
         preload: path.join(Main.ApplicationPath, 'dist/electron/preload.js'),
         webviewTag: false,
@@ -33,40 +29,17 @@ export class ApplicationWindow {
       }
     });
 
-    // Enable SharedArrayBuffer
-    // this.browserWindow.webContents.session.webRequest.onHeadersReceived(
-    //   (details, callback) => {
-    //     if(!details.responseHeaders) details.responseHeaders = {};
-    //     details.responseHeaders['Cross-Origin-Opener-Policy'] = ['same-origin'];
-    //     details.responseHeaders['Cross-Origin-Embedder-Policy'] = ['require-corp'];
-    //     callback({ responseHeaders: details.responseHeaders });
-    //   }
-    // );
-    
-    this.profile = profile;
+    this.browserWindow.removeMenu();
+    const query = projectPath ? { key: game, project: projectPath } : { key: game };
+    void this.browserWindow.loadFile(path.join(Main.ApplicationPath, "dist", "forge", "index.html"), { query });
 
-    let queryString = new URLSearchParams();
-    if(typeof profile.launch.args === 'object'){
-      queryString = new URLSearchParams(
-        Object.keys(profile.launch.args)
-        .map( key => key + '=' + profile.launch.args[key] )
-        .join('&')
-      );
-    }
+    this.browserWindow.webContents.on("will-prevent-unload", () => {
+      WindowManager.quitting = false;
+    });
 
-    queryString.set('key', profile.key);
-
-    // and load the index.html of the app.
-    this.browserWindow.loadFile(
-      path.join(Main.ApplicationPath, 'dist', profile.launch.path),
-      { query: Object.fromEntries(queryString.entries()) }
-    );
-    this.browserWindow.setMenuBarVisibility(false);
-
-    // Emitted when the window is closed.
-    this.browserWindow.on('closed', () => {
-      WindowManager.createLauncherWindow();
+    this.browserWindow.on("closed", () => {
       WindowManager.removeWindow(this);
+      if (!WindowManager.quitting && !WindowManager.windows.length) WindowManager.createLauncherWindow();
     });
 
     this.browserWindow.webContents.on("did-create-window", (window, details) => {

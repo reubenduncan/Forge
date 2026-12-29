@@ -259,6 +259,10 @@ export async function chooseProject() {
   // Request the directory before any awaits so browser user activation survives.
   const directory = await ForgeFileSystem.showOpenDirectoryDialog({ title: "Open or Create Forge Project" });
   if (!directory?.path && !directory?.handle) return;
+  return openProjectDirectory(directory);
+}
+
+export async function openProjectDirectory(directory: { path?: string; handle?: FileSystemHandle }, requireExisting = false) {
   return busy(async () => {
     if (ProjectSession.current) await pendingGlobalWrites.get(ProjectSession.current);
     if (ProjectSession.current && !(await prepareSceneSwitch())) return;
@@ -266,6 +270,7 @@ export async function chooseProject() {
       ? { type: "browser" as const, handle: directory.handle as FileSystemDirectoryHandle }
       : { type: "electron" as const, path: directory.path };
     const existing = (await listProjectDirectory(target)).some(entry => entry.name === PROJECT_FILE && !entry.directory);
+    if (requireExisting && !existing) throw new Error("This folder no longer contains a Forge project.");
     const game = useForgeStore.getState().gameKey;
     const name = directory.handle?.name ?? directory.path.split(/[\\/]/).filter(Boolean).pop() ?? "Forge Project";
     const settings: ProjectSettings = existing
@@ -294,6 +299,13 @@ export async function chooseProject() {
     useForgeStore.getState().setProjectInfo(directory.path ?? name, settings.name);
     await selectModule(selected);
     refreshProject();
+    if (target.type === "electron" && window.electron?.rememberForgeProject) {
+      try {
+        await window.electron.rememberForgeProject(target.path);
+      } catch (error) {
+        showToast(error, { kind: "error" });
+      }
+    }
   });
 }
 

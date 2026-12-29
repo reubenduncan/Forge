@@ -4,8 +4,8 @@ import { LauncherWindow } from "./LauncherWindow";
 import * as path from "path";
 import { existsSync } from "fs";
 import { readFile, writeFile } from "fs/promises";
-//exec & execFile are used for launching the original games from the launcher
-import { execFile, exec, spawn } from "child_process";
+import { spawn } from "child_process";
+import { inspectForgeProject, listRecentProjects, rememberRecentProject } from "./recentProjects";
 
 function gameDirectoryPreference(key: unknown) {
   if (key === 'kotor' || key === 'tsl') return path.join(app.getPath('userData'), `game-directory-${key}.txt`);
@@ -26,20 +26,22 @@ export class WindowManager {
 
   static launcherWindow: LauncherWindow;
   static windows: ApplicationWindow[] = [];
+  static quitting = false;
 
   static createLauncherWindow(){
-    if(!WindowManager.launcherWindow){
+    if (!WindowManager.launcherWindow || WindowManager.launcherWindow.browserWindow.isDestroyed()) {
       WindowManager.launcherWindow = new LauncherWindow();
     }
     WindowManager.launcherWindow.show();
   }
 
-  static toggleLauncherWindow(){
-    if(!WindowManager.launcherWindow){
-      this.createLauncherWindow();
-    }else{
-      WindowManager.launcherWindow.toggleWindow();
-    }
+  static focusForgeWindow() {
+    const window = WindowManager.windows.find(entry => !entry.browserWindow.isDestroyed())?.browserWindow;
+    if (!window) return false;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    return true;
   }
 
   static addWindow(window: ApplicationWindow){
@@ -59,14 +61,6 @@ export class WindowManager {
   static hideLauncher(){
     if(WindowManager.launcherWindow){
       WindowManager.launcherWindow.hide();
-    }
-  }
-
-  static showLauncher(){
-    if(!WindowManager.launcherWindow){
-      WindowManager.createLauncherWindow();
-    }else{
-      WindowManager.launcherWindow.show();
     }
   }
 
@@ -161,41 +155,12 @@ export class WindowManager {
       });
     });
     
-    ipcMain.on('launch_profile', (event, profile) => {
-      const window = new ApplicationWindow(profile);
-      WindowManager.addWindow(window);
-      WindowManager.hideLauncher();
-    });
-    
-    ipcMain.on('launch_executable', (event, exe_path) => {
-      WindowManager.hideLauncher();
-      let cwd = path.parse(exe_path);
-      if(process.platform == 'linux'){
-        //Attempt to find wine so we can run the exe
-        exec(`which wine`, (error) => {
-          if(error){
-            WindowManager.showLauncher();
-            WindowManager.launcherWindow.send('launch-error', 'Wine is required to launch the game on Linux.');
-          }else{
-            //Attempt to launch with wine
-            exec(`cd ${cwd.dir} && wine ./${cwd.base}`, (error, stdout, stderr) => {
-              console.error(error);
-              console.error(stdout);
-              console.error(stderr);
-              WindowManager.showLauncher();
-            });
-          }
-        });
-      }else{
-        console.log('Launching', exe_path, 'in', cwd.dir);
-        execFile(exe_path, [], {cwd:cwd.dir}, (error, stdout, stderr) => {
-          console.error(error);
-          console.error(stdout);
-          console.error(stderr);
-          WindowManager.showLauncher();
-        });
-      }
+    ipcMain.handle("forge-recent-projects", () => listRecentProjects());
+    ipcMain.handle("forge-remember-project", (_event, directory: string) => rememberRecentProject(directory));
+    ipcMain.handle("forge-launch", async (_event, directory?: string, game?: "kotor" | "tsl") => {
+      if (game !== undefined && game !== "kotor" && game !== "tsl") throw new Error("Invalid Forge game profile.");
+      const project = directory === undefined ? undefined : await inspectForgeProject(directory, game);
+      new ApplicationWindow(project?.game ?? game ?? "kotor", project?.path);
     });
   }
-
 }

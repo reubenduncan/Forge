@@ -95,26 +95,12 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
   };
 
   const btnLaunch = () => {
-    let clean_profile = Object.assign({}, profile);
-    if(isForge){
-      if (!gameKey) return;
-      if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-        clean_profile.key = gameKey;
-        window.electron.launchProfile(clean_profile);
-      }else{
-        window.open(`/${clean_profile.launch.path}?key=${gameKey}`);
-      }
-    }else{
-      if(hasExecutableSupport && selectValue == 'executable'){
-        //TODO: Add EXE/APP Support
-      }else{
-        if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-          window.electron.launchProfile(clean_profile);
-        }else{
-          window.open(`/${clean_profile.launch.path}?key=${clean_profile.key}`);
-        }
-      }
+    if (desktop) {
+      if (isForge && (gameKey === "kotor" || gameKey === "tsl")) void window.electron.launchForge(undefined, gameKey);
+      return;
     }
+    const key = isForge ? gameKey : profile.key;
+    if (key) window.open(`/${profile.launch.path}?key=${key}`);
   };
 
   const directoryMessage = directoryError && <span role="alert" className="launch-directory-error">{directoryError}</span>;

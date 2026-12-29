@@ -1,3 +1,5 @@
+import { showToast } from "@/apps/common/notifications/toast";
+import { openProjectDirectory } from "@/apps/forge/project/projectWorkflow";
 import React from "react";
 import { ForgeState } from "@/apps/forge/states/ForgeState";
 import { useEffectOnce } from "@/apps/forge/helpers/UseEffectOnce";
@@ -45,6 +47,13 @@ export const App = (_props: any) => {
     setAppReady(true);
     setStoreReady(true);
     setTimeout(() => dispatchEvent(new Event("resize")), 100);
+    const url = new URL(window.location.href);
+    const project = url.searchParams.get("project");
+    if (window.electron && project) {
+      url.searchParams.delete("project");
+      window.history.replaceState(null, "", url);
+      void openProjectDirectory({ path: project }).catch(error => showToast(error, { kind: "error" }));
+    }
   };
 
   const beginInit = () => {

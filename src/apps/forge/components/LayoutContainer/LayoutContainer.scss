@@ -50,18 +50,17 @@
   border-width: 0;
   transform: none !important;
   
-  // Hover states - subtle gray for resizer bars
   &:hover,
-  &.ui-layout-resizer-open-hover {
-    background: $border-accent !important;
-  }
-  
-  // Dragging states - slightly more prominent but not blue
+  &.ui-layout-resizer-open-hover,
+  &.ui-layout-resizer-closed-hover,
   &.ui-layout-resizer-dragging {
-    background: $border-accent !important;
+    background: var(--resize-highlight, #227abf) !important;
+  }
+
+  &.ui-layout-resizer-dragging {
     border: 1px solid $border-accent-dark;
   }
-  
+
   // Direction-specific dragging borders
   &.ui-layout-resizer-north-dragging,
   &.ui-layout-resizer-south-dragging {
@@ -71,11 +70,6 @@
   &.ui-layout-resizer-west-dragging,
   &.ui-layout-resizer-east-dragging {
     border-width: 0 1px;
-  }
-  
-  // Closed state hover
-  &.ui-layout-resizer-closed-hover {
-    background: $border-accent !important;
   }
   
   // Sliding state (when pane is slid open)
@@ -106,10 +100,7 @@
     border-left-width: 1px;
   }
   
-  // Dragging limit styles
-  &.ui-layout-resizer-dragging-limit {
-    background: #E1A4A4 !important; // red color for limit feedback
-  }
+
 }
 
 // =============================================================================

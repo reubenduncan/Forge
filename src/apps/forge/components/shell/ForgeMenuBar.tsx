@@ -135,15 +135,6 @@ export const ForgeMenuBar: React.FC = () => {
       </MenubarMenu>
 
       <MenubarMenu>
-        <MenubarTrigger>View</MenubarTrigger>
-        <MenubarContent>
-          <MenubarItem onSelect={() => setSettingsOpen(true)}>
-            Game Directory &amp; Version&hellip;
-          </MenubarItem>
-        </MenubarContent>
-      </MenubarMenu>
-
-      <MenubarMenu>
         <MenubarTrigger>Help</MenubarTrigger>
         <MenubarContent>
           <MenubarItem

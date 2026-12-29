@@ -18,6 +18,7 @@
   --popover-foreground: 0 0% 90%;
 
   --primary: 203 70% 45%;          /* KotOR blue accent */
+  --resize-highlight: hsl(var(--primary));
   --primary-foreground: 0 0% 98%;
 
   --secondary: 0 0% 18%;
@@ -65,4 +66,10 @@ body {
 }
 .forge-scroll::-webkit-scrollbar-track {
   background: transparent;
+}
+
+.forge-panel-separator[data-panel-resize-handle-enabled="true"]:is(:hover, :focus-visible, [data-resize-handle-state="hover"], [data-resize-handle-state="drag"]) {
+  z-index: 1;
+  background: var(--resize-highlight);
+  box-shadow: 0 0 0 1px var(--resize-highlight);
 }

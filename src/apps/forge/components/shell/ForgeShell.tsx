@@ -14,7 +14,7 @@ import { ForgeStatusBar } from "@/apps/forge/components/shell/ForgeStatusBar";
 import { SettingsDialog } from "@/apps/forge/components/shell/SettingsDialog";
 import { ScenePanel } from "@/apps/forge/components/shell/panels/ScenePanel";
 import { InspectorPanel } from "@/apps/forge/components/shell/panels/InspectorPanel";
-import forgeIcon from "@/assets/icons/icon.png";
+import forgeIcon from "@/assets/icons/forge/icon.png";
 
 /**
  * The Forge-first three-pane editor shell:
@@ -39,31 +39,31 @@ export const ForgeShell: React.FC = () => {
 
         {/* Body: three-pane layout */}
         <div className="min-h-0 flex-1">
-          <ResizablePanelGroup direction="horizontal">
+          <ResizablePanelGroup direction="horizontal" autoSaveId="forge-workspace">
             {/* Left dock: module and assets */}
-            <ResizablePanel defaultSize={20} minSize={12}>
-              <ResizablePanelGroup direction="vertical">
-                <ResizablePanel defaultSize={40} minSize={12}>
+            <ResizablePanel id="workspace-assets" defaultSize={20} minSize={12}>
+              <ResizablePanelGroup direction="vertical" autoSaveId="forge-left-dock">
+                <ResizablePanel id="dock-module" defaultSize={40} minSize={12}>
                   <ModuleTreePanel />
                 </ResizablePanel>
-                <ResizableHandle />
-                <ResizablePanel defaultSize={60} minSize={12}>
+                <ResizableHandle aria-label="Resize module tree and assets" />
+                <ResizablePanel id="dock-assets" defaultSize={60} minSize={12}>
                   <PanelSection title="Assets" bodyClassName="overflow-hidden"><AssetBrowser /></PanelSection>
                 </ResizablePanel>
               </ResizablePanelGroup>
             </ResizablePanel>
 
-            <ResizableHandle withHandle />
+            <ResizableHandle aria-label="Resize assets and scene" />
 
             {/* Center: scene / play-test */}
-            <ResizablePanel defaultSize={56} minSize={30}>
+            <ResizablePanel id="workspace-scene" defaultSize={56} minSize={30}>
               <ScenePanel />
             </ResizablePanel>
 
-            <ResizableHandle withHandle />
+            <ResizableHandle aria-label="Resize scene and inspector" />
 
             {/* Right: inspector */}
-            <ResizablePanel defaultSize={24} minSize={14}>
+            <ResizablePanel id="workspace-inspector" defaultSize={24} minSize={14}>
               <InspectorPanel />
             </ResizablePanel>
           </ResizablePanelGroup>

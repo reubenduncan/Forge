@@ -1,3 +1,4 @@
+import { readInterfaceSetting, writeInterfaceSetting } from "@/apps/forge/settings/interfaceSettings";
 import { createContext, useContext, useState } from "react";
 import type { ArchiveEntry } from "@/apps/forge/fs/archiveTypes";
 import type { FsEntry } from "@/apps/forge/fs/fileTree";
@@ -27,12 +28,18 @@ export function gameAssetResref(asset: GameAsset) {
   return ("resRef" in asset ? asset.resRef : asset.name.replace(/\.[^.]+$/, "")).toLowerCase();
 }
 
-export function useAssetBranch(initial: boolean, expand?: boolean) {
-  const [open, setOpen] = useState(initial);
+export function useAssetBranch(initial: boolean, expand?: boolean, preference?: string) {
+  const [open, setOpen] = useState(() => {
+    const saved = preference && readInterfaceSetting(preference);
+    return typeof saved === "boolean" ? saved : initial;
+  });
   const [collapsedInSearch, setCollapsedInSearch] = useState(false);
   const expanded = expand ? !collapsedInSearch : open;
   return [expanded, () => {
     if (expand) setCollapsedInSearch(value => !value);
-    else setOpen(value => !value);
+    else {
+      if (preference) writeInterfaceSetting(preference, !open);
+      setOpen(!open);
+    }
   }, setOpen] as const;
 }

@@ -124,7 +124,7 @@ export function AssetBrowser({ extensions, onPick, acceptProject, disabled, curr
       {error ? <p role="alert" className="px-2 py-1 text-xs text-destructive">{error}</p>
         : indexing && <p role="status" className="px-2 py-1 text-xs text-muted-foreground">Searching assets…</p>}
       <div className="min-h-0 flex-1">
-        <ResizablePanelGroup direction="vertical">
+        <ResizablePanelGroup direction="vertical" autoSaveId={onPick ? "forge-asset-picker" : "forge-asset-browser"}>
           <ResizablePanel id="asset-project-files" defaultSize={project ? 50 : 25} minSize={12}>
             <ProjectFilesPanel />
           </ResizablePanel>

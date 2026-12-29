@@ -1,11 +1,12 @@
 import React from "react";
-import { useAssetBranch } from "./AssetBrowserContext";
+import { useAssetBranch, useAssetBrowser } from "./AssetBrowserContext";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 export function AssetSourceSection({ title, actions, children, expanded }: {
   title: string; actions?: React.ReactNode; children: React.ReactNode; expanded?: boolean;
 }) {
-  const [visible, toggle] = useAssetBranch(true, expanded);
+  const { onPick } = useAssetBrowser();
+  const [visible, toggle] = useAssetBranch(true, expanded, `${onPick ? "picker" : "assets"}:${title}`);
   const Chevron = visible ? ChevronDown : ChevronRight;
   return <section className="h-full overflow-auto forge-scroll" aria-label={title}>
     <div className="sticky top-0 z-10 flex h-7 items-center gap-1 border-b border-border bg-panel">

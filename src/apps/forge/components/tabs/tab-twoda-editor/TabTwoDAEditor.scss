@@ -71,7 +71,7 @@ table.twoda > thead > tr > th:nth-child(1) {
 
   &:hover::after,
   &:active::after {
-    background: rgba(255, 255, 255, 0.35);
+    background: var(--resize-highlight, #227abf);
   }
 }
 

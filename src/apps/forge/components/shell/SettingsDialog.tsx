@@ -68,7 +68,7 @@ export const SettingsDialog: React.FC = () => {
 
   return (
     <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-      <DialogContent>
+      <DialogContent className="inset-0 m-auto h-fit max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-xl translate-x-0 translate-y-0 grid-cols-1 overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
@@ -76,15 +76,16 @@ export const SettingsDialog: React.FC = () => {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="min-w-0 space-y-4 py-2">
           <div className="space-y-1.5">
             <Label>Game Directory</Label>
             <div className="flex items-center gap-2">
-              <div className="flex-1 truncate rounded-md border border-border bg-secondary/40 px-3 py-2 text-sm text-muted-foreground">
+              <div title={gameDir ?? undefined} className="min-w-0 flex-1 truncate rounded-md border border-border bg-secondary/40 px-3 py-2 text-sm text-muted-foreground">
                 {gameDir || "Not set"}
               </div>
               <Button
                 variant="outline"
+                className="shrink-0"
                 onClick={onChooseDirectory}
                 disabled={busy || preview}
                 title={preview ? "Disabled in UI preview mode" : undefined}

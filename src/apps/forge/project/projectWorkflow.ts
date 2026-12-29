@@ -612,3 +612,67 @@ export async function importGlobalAssets(files: readonly File[], module?: string
     for (const asset of prepared) await saveProjectAsset(asset.resref, asset.type, asset.buffer, module);
   });
 }
+
+/** Publish a Blender batch without changing resource identities or saving unrelated scene edits. */
+export async function writeBlenderRoomBatch(project: ProjectSession, session: ModuleSession, rooms: {
+  name: string;
+  assets: Map<number, Uint8Array>;
+  blend: Uint8Array;
+}[]) {
+  return busy(async () => {
+    if (ProjectSession.current !== project || ModuleSession.current !== session) throw new Error("The active module changed.");
+    await syncProjectSettings(project);
+    await refreshResourceIndex(project);
+    const module = session.data.name;
+    const changes = new Map<string, Uint8Array>();
+    for (const room of rooms) {
+      const folder = `${defaultResourceDirectory(project, KotOR.ResourceTypes.mdl, module)}/${room.name}`;
+      if (resourceScope(project, `${folder}/${room.name}.mdl`) !== module || ignoredResourcePath(project, folder)) {
+        throw new Error(`The project settings do not allow a model folder for ${room.name}.`);
+      }
+      changes.set(`${folder}/${room.name}.blend`, room.blend);
+      for (const [type, bytes] of room.assets) {
+        const shared = findResourceFile(project, room.name, type);
+        if (shared) throw new Error(`The shared asset ${shared.file} would override this module's geometry in-game. Give the module room its own model name before exporting.`);
+        const previous = findResourceFile(project, room.name, type, module);
+        const filename = previous?.file ?? `${folder}/${room.name}.${KotOR.ResourceTypes.getKeyByValue(type)}`;
+        changes.set(filename, bytes);
+      }
+    }
+    const backups = new Map<string, Uint8Array | undefined>();
+    for (const file of changes.keys()) {
+      backups.set(file, await readProjectFile(project.target, file).catch((error): undefined => {
+        if (error?.code === "ENOENT" || /ENOENT/.test(String(error))) return undefined;
+        throw error;
+      }));
+    }
+    const written: string[] = [];
+    try {
+      for (const [file, bytes] of changes) {
+        await writeProjectFile(project.target, file, bytes);
+        written.push(file);
+      }
+      await refreshResourceIndex(project);
+    } catch (error) {
+      for (const file of written.reverse()) {
+        const original = backups.get(file);
+        if (original) await writeProjectFile(project.target, file, original);
+        else await removeProjectFile(project.target, file);
+      }
+      throw error;
+    }
+    for (const room of rooms) {
+      for (const [type, buffer] of room.assets) {
+        const key = resourceKey(room.name, type);
+        const asset: ModuleResource = { resref: room.name, type, buffer, part: "companion" };
+        session.importedResources.set(key, asset);
+        session.retiredResources.delete(key);
+        const baseline: ModuleResource[] = session.payload.projectResources ?? [];
+        session.payload.projectResources = [...baseline.filter(resource => resourceKey(resource.resref, resource.type) !== key), asset];
+        KotOR.ResourceLoader.setCache(CacheScope.MODULE, type, room.name, buffer);
+      }
+    }
+    KotOR.MDLLoader.loader.reset();
+    refreshProject();
+  });
+}

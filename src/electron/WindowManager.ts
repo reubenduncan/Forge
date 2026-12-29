@@ -116,13 +116,14 @@ export class WindowManager {
       return directory;
     });
 
-    ipcMain.handle('forge-open-blender', (_event, script: string) => new Promise<void>((resolve, reject) => {
-      if (typeof script !== 'string' || !path.isAbsolute(script) || path.basename(script) !== 'forge_room.py') {
+    ipcMain.handle('forge-open-blender', (_event, script: string, blendFile?: string) => new Promise<void>((resolve, reject) => {
+      if (typeof script !== 'string' || !path.isAbsolute(script) || !['forge_room.py', 'forge_module.py'].includes(path.basename(script)) ||
+          (blendFile !== undefined && !/^[a-z0-9_]{1,16}\.blend$/.test(blendFile))) {
         reject(new Error('Invalid Forge Blender exchange path.'));
         return;
       }
       const cwd = path.dirname(script);
-      const project = path.join(cwd, 'room.blend');
+      const project = path.join(cwd, blendFile ?? 'room.blend');
       const args = existsSync(project) ? [project, '--python', script] : ['--python', script];
       const child = spawn('blender', args, { cwd, detached: true, stdio: 'ignore' });
       child.once('error', error => reject(new Error(

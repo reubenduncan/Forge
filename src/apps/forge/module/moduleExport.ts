@@ -82,7 +82,7 @@ export async function collectResources(session: ModuleSession) {
         set(areResref, RT.vis, new TextEncoder().encode(visibility.join("\n") + "\n"));
       }
     }
-    if (layoutChanged || rooms.some(room => room.editedGeometry)) {
+    if (layoutChanged || rooms.some(room => room.editedGeometry || room.geometryAssets.has(RT.wok))) {
       for (const [name, buffer] of connectRoomWalkmeshes(rooms, layout.rooms, ordered)) {
         set(name, RT.wok, buffer);
       }

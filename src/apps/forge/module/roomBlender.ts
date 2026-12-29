@@ -1,4 +1,6 @@
-import { ProjectSession, findResourceFile, refreshResourceIndex, readAsset } from "@/apps/forge/project/projectData";
+import { ensureProjectDirectory, readProjectFile, writeProjectFile } from "@/apps/forge/project/projectDisk";
+import { blenderCompatibility } from "./blenderCompatibility";
+import { ProjectSession, defaultResourceDirectory, validResref, findResourceFile, refreshResourceIndex, readAsset } from "@/apps/forge/project/projectData";
 import { saveGlobalAsset, saveProjectAsset } from "@/apps/forge/project/projectWorkflow";
 import { preserveRoomTransitions } from "./roomConnections";
 import * as path from "path";
@@ -40,40 +42,7 @@ folder = Path(__file__).resolve().parent
 output = folder / "export"
 output.mkdir(exist_ok=True)
 
-@contextmanager
-def legacy_action_curves():
-    # Older KotORBlender versions use Action.fcurves for one slot per model node.
-    if bpy.app.version < (5, 0) or hasattr(bpy.types.Action, "fcurves"):
-        yield
-        return
-    from bpy_extras.anim_utils import action_ensure_channelbag_for_slot
-    addon = next(item for item in bpy.context.preferences.addons if item.module.split(".")[-1] == "io_scene_kotor")
-    animation_node = import_module(addon.module + ".scene.animnode").AnimationNode
-    original_slot_lookup = animation_node.__dict__.get("get_or_create_action_slot")
-
-    def slot_for_node(cls, action, id_type, name):
-        # Blender keys the collection by its typed identifier, not the display name.
-        for slot in action.slots:
-            if slot.target_id_type == id_type and slot.name_display == name:
-                return slot
-        return action.slots.new(id_type=id_type, name=name)
-
-    def curves(action):
-        if not action.slots:
-            return ()
-        if len(action.slots) != 1:
-            raise RuntimeError("This KotOR animation needs one Blender action slot per model node.")
-        return action_ensure_channelbag_for_slot(action, action.slots[0]).fcurves
-
-    bpy.types.Action.fcurves = property(curves)
-    if original_slot_lookup is not None:
-        animation_node.get_or_create_action_slot = classmethod(slot_for_node)
-    try:
-        yield
-    finally:
-        del bpy.types.Action.fcurves
-        if original_slot_lookup is not None:
-            animation_node.get_or_create_action_slot = original_slot_lookup
+${blenderCompatibility}
 
 class FORGE_OT_export_room(bpy.types.Operator):
     bl_idname = "forge.export_room"
@@ -115,11 +84,6 @@ class FORGE_OT_export_room(bpy.types.Operator):
                 )
             if not all((revision / ("${resref}." + extension)).is_file() for extension in ("mdl", "mdx", "wok")):
                 raise RuntimeError("Select the KotOR model root and export its walkmesh together with the mesh.")
-            marker = output / (version + ".tmp")
-            marker.write_text(version, encoding="ascii")
-            marker.replace(output / "ready")
-            self.report({"INFO"}, "Room exported to Forge")
-            return {"FINISHED"}
         except Exception as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
@@ -130,6 +94,17 @@ class FORGE_OT_export_room(bpy.types.Operator):
             root.select_set(False)
             for obj in selection:
                 obj.select_set(True)
+
+        try:
+            bpy.ops.wm.save_as_mainfile(filepath=str(folder / "${resref}.blend"))
+            marker = output / (version + ".tmp")
+            marker.write_text(version, encoding="ascii")
+            marker.replace(output / "ready")
+            self.report({"INFO"}, "Room exported to Forge")
+            return {"FINISHED"}
+        except Exception as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
 
 class FORGE_PT_room(bpy.types.Panel):
     bl_label = "Forge Room"
@@ -193,7 +168,7 @@ def import_room():
         prefs = enabled_addon.preferences
         prefs.texture_search_paths = str(folder) + ";" + prefs.texture_search_paths
         prefs.lightmap_search_paths = str(folder) + ";" + prefs.lightmap_search_paths
-        project = folder / "room.blend"
+        project = folder / "${resref}.blend"
         (folder / "error.txt").unlink(missing_ok=True)
         if bpy.data.filepath and Path(bpy.data.filepath).resolve() == project:
             return
@@ -220,7 +195,7 @@ bpy.app.timers.register(import_room, first_interval=0.5)
 `;
 }
 
-export async function openRoomInBlender(room?: ForgeRoom, assetOnly = false) {
+export async function openRoomInBlender(room?: ForgeRoom, assetOnly = false, assetName?: string) {
   const session = ModuleSession.current;
   if (!session || (room && session.payload.git !== room.area.git)) return undefined;
   if (!window.electron?.openForgeRoomInBlender) throw new Error("Opening Blender requires Forge Desktop.");
@@ -230,7 +205,15 @@ export async function openRoomInBlender(room?: ForgeRoom, assetOnly = false) {
       ? ["models", "blender", session.data.name] : ["modules", session.data.name, "blender"])) }
     : await ForgeFileSystem.showOpenDirectoryDialog({ title: "Choose a Blender exchange folder" });
   if (!folder?.path || ModuleSession.current !== session) return undefined;
-  const resref = "fr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const resref = assetName ?? ("fr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12));
+  if (!validResref(resref)) throw new Error("Invalid room model name.");
+  if (assetOnly && project) {
+    await refreshResourceIndex(project);
+    if ([KotOR.ResourceTypes.mdl, KotOR.ResourceTypes.mdx, KotOR.ResourceTypes.wok]
+      .some(type => findResourceFile(project, resref, type))) {
+      throw new Error(`A shared room asset already uses ${resref}.`);
+    }
+  }
   const directory = path.join(folder.path, resref);
   const target = { type: "electron" as const, path: directory };
   const source = room?.roomName;
@@ -254,7 +237,7 @@ export async function openRoomInBlender(room?: ForgeRoom, assetOnly = false) {
   if (ModuleSession.current !== session) return undefined;
   const script = blenderScript(source, resref, KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL);
   await writeFile("forge_room.py", new TextEncoder().encode(script), target);
-  await window.electron.openForgeRoomInBlender(path.join(directory, "forge_room.py"));
+  await window.electron.openForgeRoomInBlender(path.join(directory, "forge_room.py"), `${resref}.blend`);
   const exchange: BlenderExchange = { directory, resref, source, room, session, assetOnly, project };
   if (room) blenderExchanges.set(room, exchange);
   return exchange;
@@ -266,7 +249,7 @@ function read(file: string): Promise<Uint8Array> {
 
 export async function reopenBlenderExchange(exchange: BlenderExchange) {
   if (exchange.assetOnly ? ProjectSession.current !== exchange.project : ModuleSession.current !== exchange.session) throw new Error("The project or scene has changed.");
-  await window.electron.openForgeRoomInBlender(path.join(exchange.directory, "forge_room.py"));
+  await window.electron.openForgeRoomInBlender(path.join(exchange.directory, "forge_room.py"), `${exchange.resref}.blend`);
 }
 
 export async function applyBlenderExport(exchange: BlenderExchange) {
@@ -381,7 +364,13 @@ async function reloadBlenderRoom(exchange: BlenderExchange) {
   } else if (exchange.assetOnly) {
     if (!project) throw new Error("Open a project to save the room asset.");
     // Rooms use module-local walkmeshes when placed, but the source asset is reusable.
-    for (const [type, bytes] of assets) await saveProjectAsset(resref, type, bytes);
+    const folder = `${defaultResourceDirectory(project, rt.mdl)}/${resref}`;
+    await ensureProjectDirectory(project.target, folder);
+    for (const [type, bytes] of assets) await saveProjectAsset(resref, type, bytes, undefined, exchange.applied ? undefined : folder);
+    if (project.target.type === "electron") {
+      const source = path.relative(project.target.path, path.join(directory, `${resref}.blend`)).split(path.sep).join("/");
+      await writeProjectFile(project.target, `${folder}/${resref}.blend`, await readProjectFile(project.target, source));
+    }
   } else {
     await addSceneObject("room", resref, {
       roomAssets: assets,

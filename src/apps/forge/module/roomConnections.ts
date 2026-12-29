@@ -14,7 +14,7 @@ interface Edge {
   view: DataView;
 }
 
-function translateWalkmesh(view: DataView, header: ForgeRoom["walkmesh"]["header"], delta: Vector3) {
+export function translateWalkmesh(view: DataView, header: ForgeRoom["walkmesh"]["header"], delta: Vector3) {
   const shift = (offset: number) => {
     view.setFloat32(offset, view.getFloat32(offset, true) + delta.x, true);
     view.setFloat32(offset + 4, view.getFloat32(offset + 4, true) + delta.y, true);

@@ -137,7 +137,7 @@ export async function collectModelAssets(
     const primaryParsedName = primaryOdysseyModel?.geometryHeader?.modelName?.toLowerCase().trim() ?? "";
     if (primaryOdysseyModel && primaryParsedName === resref) {
       odysseyModel = primaryOdysseyModel;
-    } else if (primaryMdl && primaryMdx && primaryMdl.length && primaryMdx.length) {
+    } else if (primaryMdl?.length && primaryMdx) {
       odysseyModel = new KotOR.OdysseyModel(new BinaryReader(primaryMdl), new BinaryReader(primaryMdx));
     } else {
       odysseyModel = await KotOR.MDLLoader.loader.load(resref);
@@ -238,7 +238,7 @@ export async function fetchModelBuffers(resref: string): Promise<{ mdl: Uint8Arr
       KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes['mdl'], resref),
       KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes['mdx'], resref),
     ]);
-    if (mdl?.length && mdx?.length) {
+    if (mdl?.length && mdx) {
       return { mdl, mdx };
     }
   } catch (e) {

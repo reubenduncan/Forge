@@ -1,3 +1,4 @@
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { Vector3 } from "three";
 import { loadOverrideRoom } from "@/apps/forge/module/roomAssets";
 import { ForgeGameObject } from "@/apps/forge/module-editor/ForgeGameObject";
@@ -70,7 +71,11 @@ export class ForgeRoom extends ForgeGameObject {
   }
 
   async load(refreshOverride = true){
-    if (refreshOverride) this.geometryAssets = await loadOverrideRoom(this.roomName);
+    if (refreshOverride) {
+      const session = ModuleSession.current;
+      this.geometryAssets = await loadOverrideRoom(this.roomName, undefined,
+        session?.payload.git === this.area?.git ? session?.data.name : undefined);
+    }
     await this.loadModel(this.roomName);
     await this.loadWalkmesh(this.roomName);
     this.context?.applyWalkmeshVisibility(this.container);
@@ -84,7 +89,12 @@ export class ForgeRoom extends ForgeGameObject {
     }
 
     //Load the model
-    const roomFile = await KotOR.MDLLoader.loader.load(this.roomName);
+    const mdl = this.geometryAssets.get(KotOR.ResourceTypes.mdl);
+    const mdx = this.geometryAssets.get(KotOR.ResourceTypes.mdx);
+    const roomFile = mdl || mdx ? KotOR.OdysseyModel.FromBuffers(
+      mdl ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdl, resRef),
+      mdx ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdx, resRef)
+    ) : await KotOR.MDLLoader.loader.load(this.roomName);
     const room: KotOR.OdysseyModel3D = await KotOR.OdysseyModel3D.FromMDL(roomFile, {
       context: this.context,
       castShadow: false,
@@ -119,7 +129,7 @@ export class ForgeRoom extends ForgeGameObject {
 
   async loadWalkmesh(resRef = ''): Promise<KotOR.OdysseyWalkMesh | undefined> {
     try {
-      const buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
+      const buffer = this.geometryAssets.get(KotOR.ResourceTypes.wok) ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
       this.walkmesh?.mesh?.removeFromParent();
       this.walkmeshSource = buffer;
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));

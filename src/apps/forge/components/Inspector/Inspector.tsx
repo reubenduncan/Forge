@@ -1,3 +1,4 @@
+import { ModuleGeometry } from "./ModuleGeometry";
 import { ForgeEncounter } from "@/apps/forge/module-editor/ForgeEncounter";
 import { FootprintGeometryInspector } from "./FootprintGeometryInspector";
 import { ForgeTrigger } from "@/apps/forge/module-editor/ForgeTrigger";
@@ -155,7 +156,10 @@ export const Inspector: React.FC = () => {
         <Header icon={<Layers className="h-4 w-4" />} title={moduleData?.displayName ?? moduleData?.name ?? selection.label ?? "Module"} subtitle="Module" />
         {(ifo || are) ? (
           <>
-            {canEditModule && <Section title="Add Object"><ScenePlacement /></Section>}
+            {canEditModule && <>
+              <Section title="Add Object"><ScenePlacement /></Section>
+              <Section title="Module Geometry"><div className="p-3 text-xs"><ModuleGeometry /></div></Section>
+            </>}
             {ifo && (
               <Section title="Module Info (.ifo)">
                 <GFFFieldsView struct={ifo.RootNode} editing={canEditModule ? {
@@ -174,11 +178,11 @@ export const Inspector: React.FC = () => {
                   changed: () => {
                     session.revision++;
                     updateSceneLighting(are);
+                    getSceneController().processEventListener("onScenePropertiesChanged");
                   },
                 } : undefined} />
               </Section>
             )}
-                    getSceneController().processEventListener("onScenePropertiesChanged");
           </>
         ) : (
           <Section title="Summary">

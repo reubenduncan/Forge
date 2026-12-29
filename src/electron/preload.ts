@@ -141,7 +141,7 @@ contextBridge.exposeInMainWorld(
 contextBridge.exposeInMainWorld(
   'electron',
   {
-    openForgeRoomInBlender: (script: string) => ipcRenderer.invoke("forge-open-blender", script),
+    openForgeRoomInBlender: (script: string, blendFile?: string) => ipcRenderer.invoke("forge-open-blender", script, blendFile),
     isMac: () => {
       process.platform === 'darwin'
     },

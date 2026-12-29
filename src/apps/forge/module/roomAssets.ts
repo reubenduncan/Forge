@@ -1,4 +1,4 @@
-import { ProjectSession } from "@/apps/forge/project/projectData";
+import { ProjectSession, findResourceFile, readAsset } from "@/apps/forge/project/projectData";
 import * as KotOR from "@/apps/forge/KotOR";
 import { CacheScope } from "@/enums/resource/CacheScope";
 
@@ -27,12 +27,18 @@ export async function findOverrideRoomAssets() {
   return assets;
 }
 
-export async function loadOverrideRoom(resref: string, index?: Awaited<ReturnType<typeof findOverrideRoomAssets>>) {
+export async function loadOverrideRoom(resref: string, index?: Awaited<ReturnType<typeof findOverrideRoomAssets>>, module?: string) {
   const found = (index ?? await findOverrideRoomAssets()).get(resref);
   const assets = new Map<number, Uint8Array>();
+  const project = ProjectSession.current;
   for (const extension of extensions) {
     const type = KotOR.ResourceTypes[extension];
-    const shared = ProjectSession.current?.globalAssets.get(`${type}:${resref.toLowerCase()}`);
+    const local = project && module && findResourceFile(project, resref, type, module);
+    if (local) {
+      assets.set(type, (await readAsset(project.target, local.file)).buffer);
+      continue;
+    }
+    const shared = project?.globalAssets.get(`${type}:${resref.toLowerCase()}`);
     if (shared) {
       assets.set(type, shared.buffer);
       continue;

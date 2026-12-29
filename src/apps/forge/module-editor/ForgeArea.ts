@@ -1,3 +1,4 @@
+import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { findOverrideRoomAssets, loadOverrideRoom } from "@/apps/forge/module/roomAssets";
 import * as KotOR from "@/apps/forge/KotOR";
 import type { ForgeModule } from "@/apps/forge/module-editor/ForgeModule";
@@ -741,6 +742,8 @@ export class ForgeArea extends ForgeGameObject{
   async loadRooms(): Promise<void> {
     console.log('Loading Rooms');
     const overrides = await findOverrideRoomAssets();
+    const session = ModuleSession.current;
+    const projectModule = session?.payload.git === this.git ? session.data.name : undefined;
     // this.walkEdges = [];
     // this.walkFaces = [];
     
@@ -750,7 +753,7 @@ export class ForgeArea extends ForgeGameObject{
       const batch = this.rooms.slice(start, start + batchSize);
       const loaded = await Promise.all(batch.map(async room => {
         try {
-          room.geometryAssets = await loadOverrideRoom(room.roomName, overrides);
+          room.geometryAssets = await loadOverrideRoom(room.roomName, overrides, projectModule);
           await room.load(false);
           return room.model instanceof KotOR.OdysseyModel3D;
         } catch (error) {

@@ -23,7 +23,7 @@ export function AddProjectAssetMenu({ children }: {
   const project = ProjectSession.current;
   const module = useForgeStore(state => state.openModule?.name);
   const disabled = useForgeStore(state => state.playMode || state.projectBusy);
-  const [kind, setKind] = useState<AssetKind>();
+  const [kind, setKind] = useState<AssetKind | "roomGeometry">();
   const [name, setName] = useState("");
   const [scope, setScope] = useState("");
   const [folder, setFolder] = useState<string>();
@@ -49,6 +49,11 @@ export function AddProjectAssetMenu({ children }: {
     try {
       const resref = name.trim().toLowerCase();
       if (!project || !validResref(resref)) throw new Error("Use a resource name of 1–16 letters, numbers or underscores.");
+      if (kind === "roomGeometry") {
+        setExchange(await openRoomInBlender(undefined, true, resref));
+        setKind(undefined);
+        return;
+      }
       const dt = KotOR.ResourceTypes;
       const resource = kind === "dialogue" ? { type: dt.dlg, buffer: blankDialogue().getExportBuffer() }
         : kind === "script" ? { type: dt.nss, buffer: new TextEncoder().encode("void main()\n{\n}\n") }
@@ -84,11 +89,11 @@ export function AddProjectAssetMenu({ children }: {
           </DropdownMenuItem>
         ))}
         {KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON && <DropdownMenuItem disabled={!!exchange || !module}
-          onSelect={async () => {
-            setBusy(true); setError("");
-            try { setExchange(await openRoomInBlender(undefined, true)); }
-            catch (reason) { setError(String(reason)); }
-            finally { setBusy(false); }
+          onSelect={() => {
+            setError("");
+            setKind("roomGeometry");
+            setName("");
+            setFolder(undefined);
           }}><Plus /> New Room in Blender…</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>,
@@ -104,21 +109,21 @@ export function AddProjectAssetMenu({ children }: {
         }} />
       <Dialog open={!!kind} onOpenChange={open => { if (!open && !busy) setKind(undefined); }}>
         {kind && <DialogContent>
-          <DialogTitle>New {assetKindLabel(kind)}</DialogTitle>
+          <DialogTitle>New {kind === "roomGeometry" ? "Room in Blender" : assetKindLabel(kind)}</DialogTitle>
           <DialogDescription>{folder === undefined ? "Create a reusable resource in the project." : `Create a resource in ${folder}.`}</DialogDescription>
           <form className="grid gap-3" onSubmit={event => { event.preventDefault(); void create(); }}>
             <label className="grid gap-1 text-xs">Resource name
               <input autoFocus maxLength={16} className="rounded border border-border bg-background p-2 text-sm"
                 value={name} onChange={event => setName(event.target.value)} />
             </label>
-            {folder === undefined && <label className="grid gap-1 text-xs">Scope
+            {folder === undefined && kind !== "roomGeometry" && <label className="grid gap-1 text-xs">Scope
               <select value={scope} onChange={event => setScope(event.target.value)} className="rounded border border-border bg-background p-2">
                 <option value="">Shared project asset</option>
                 {module && <option value={module}>{module}</option>}
               </select>
             </label>}
             {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-            <Button type="submit" disabled={busy || disabled}>Create Asset</Button>
+            <Button type="submit" disabled={busy || disabled}>{kind === "roomGeometry" ? "Open Blender" : "Create Asset"}</Button>
           </form>
         </DialogContent>}
       </Dialog>

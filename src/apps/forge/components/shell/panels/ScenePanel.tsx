@@ -1,3 +1,4 @@
+import { useModuleBlenderExports } from "@/apps/forge/components/SceneView/useModuleBlenderExports";
 import { readInterfaceSetting, writeInterfaceSetting } from "@/apps/forge/settings/interfaceSettings";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { TwoDAEditor, type TwoDASource } from "@/apps/forge/components/TwoDA/TwoDAEditor";
@@ -40,6 +41,7 @@ export const ScenePanel: React.FC = () => {
   const projectPath = useForgeStore(state => state.projectPath);
   const openModule = useForgeStore(state => state.openModule);
   const moduleData = useForgeStore(state => state.moduleData);
+  useModuleBlenderExports(projectPath, openModule?.path);
   const playMode = useForgeStore(state => state.playMode);
   const gameplayFrame = useRef<HTMLIFrameElement>(null);
   const gameplayRun = useRef<{ abort: AbortController; mounted: boolean }>(null);

@@ -36,4 +36,17 @@ describe("project GFF serialization", () => {
     expect(toProjectGff(new GFFObject(decoded.getExportBuffer()))).toEqual(original);
     expect(decoded.RootNode.getFieldByLabel("Character").getValue()).toBe("A");
   });
+
+  it("decodes GFF fields from a Node Buffer slice at a nonzero offset", () => {
+    const item = new GFFObject();
+    item.FileType = "UTI ";
+    item.RootNode.addField(new GFFField(DT.INT, "BaseItem", 19));
+    item.RootNode.addField(new GFFField(DT.RESREF, "TemplateResRef", "test_permit"));
+    const bytes = item.getExportBuffer();
+    const archive = Buffer.alloc(bytes.length + 32, 0xff);
+    archive.set(bytes, 16);
+    const decoded = new GFFObject(archive.subarray(16, 16 + bytes.length));
+    expect(decoded.RootNode.getFieldByLabel("BaseItem").getValue()).toBe(19);
+    expect(decoded.RootNode.getFieldByLabel("TemplateResRef").getValue()).toBe("test_permit");
+  });
 });

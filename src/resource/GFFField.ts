@@ -98,7 +98,7 @@ export class GFFField {
     this.type = type;
     this.label = label;
     this.data = new Uint8Array(0);
-    this.dataView = new DataView(this.data.buffer);
+    this.dataView = new DataView(this.data.buffer, this.data.byteOffset, this.data.byteLength);
     this.value = value;
     this.childStructs = [];
 
@@ -372,7 +372,7 @@ export class GFFField {
    */
   setData(data: Uint8Array): this {
     this.data = data;
-    this.dataView = new DataView(this.data.buffer);
+    this.dataView = new DataView(this.data.buffer, this.data.byteOffset, this.data.byteLength);
     return this;
   }
 

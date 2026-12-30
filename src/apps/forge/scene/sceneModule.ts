@@ -4,6 +4,7 @@ import { TabModuleEditorState } from "@/apps/forge/states/tabs/TabModuleEditorSt
 import { ForgeModule } from "@/apps/forge/module-editor/ForgeModule";
 import { ForgeArea } from "@/apps/forge/module-editor/ForgeArea";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
+import { createSceneLoadCheckpoint } from "./sceneLoadCheckpoint";
 import { updateSceneLighting } from "./sceneEditing";
 import { CameraFocusMode } from "@/apps/forge/UI3DRenderer";
 
@@ -66,7 +67,8 @@ async function injectAreaLayoutAndVis(
 }
 
 export async function buildSceneModule(
-  controller: TabModuleEditorState
+  controller: TabModuleEditorState,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const session = ModuleSession.current;
   const payload = session?.payload;
@@ -79,7 +81,9 @@ export async function buildSceneModule(
     return false;
   }
 
+  const checkpoint = createSceneLoadCheckpoint(signal);
   try {
+    await checkpoint(true);
     // Unload any previously-loaded module so scenes don't stack in the renderer.
     controller.ui3DRenderer.clearModuleObjects();
     controller.selectedGameObject = undefined;
@@ -104,6 +108,7 @@ export async function buildSceneModule(
     for (const archive of archives) {
       const entries = archive instanceof KotOR.ERFObject ? archive.keyList : archive.resources;
       for (const entry of entries) {
+        await checkpoint();
         const resources = cache.get(entry.resType);
         const resref = entry.resRef.toLowerCase();
         if (!resources || resources.has(resref)) continue;
@@ -142,7 +147,9 @@ export async function buildSceneModule(
 
     // Link to the renderer and load the area geometry/objects into the scene.
     module.setContext(controller.ui3DRenderer);
-    await module.load();
+    await checkpoint();
+    await module.load(checkpoint);
+    await checkpoint();
 
     // One-line diagnostic: did rooms get created, did any load into the scene,
     // and is the module archive registered with the resource loader?
@@ -163,7 +170,7 @@ export async function buildSceneModule(
     controller.processEventListener("onModuleLoaded", [module]);
     return true;
   } catch (e) {
-    console.error("buildSceneModule: failed to build module scene", e);
+    if (!signal?.aborted) console.error("buildSceneModule: failed to build module scene", e);
     return false;
   }
 }

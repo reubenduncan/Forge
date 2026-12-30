@@ -116,17 +116,6 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
     }
   }, [editingFootprint]);
 
-  // Enable the render loop while mounted. We drive the renderer directly rather
-  // than controller.show()/hide() because those assume a tab-manager parent.
-  useEffect(() => {
-    controller.ui3DRenderer.enabled = true;
-    controller.ui3DRenderer.render();
-    setTimeout(() => dispatchEvent(new Event("resize")), 50);
-    return () => {
-      controller.ui3DRenderer.enabled = false;
-    };
-  }, [controller]);
-
   // Reflect tool changes triggered elsewhere.
   useEffect(() => {
     const onMode = (mode: TabModuleEditorControlMode) => setControlMode(mode);
@@ -354,28 +343,40 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
   }, [selection, preview, controller]);
 
 
+  // Keep one render loop and avoid drawing a partially constructed scene.
   useEffect(() => {
-    controller.ui3DRenderer.enabled = !playMode;
-    if (!playMode) controller.ui3DRenderer.render();
-  }, [playMode, controller]);
+    if (playMode || building || !active) return;
+    const renderer = controller.ui3DRenderer;
+    renderer.enabled = true;
+    renderer.render();
+    const resize = setTimeout(() => dispatchEvent(new Event("resize")), 50);
+    return () => {
+      clearTimeout(resize);
+      renderer.enabled = false;
+      cancelAnimationFrame(renderer.queuedAnimationFrame);
+    };
+  }, [active, building, playMode, controller]);
 
   useEffect(() => {
     if (preview) return;
-    let cancelled = false;
+    const load = new AbortController();
     const session = ModuleSession.current;
-    if (moduleData && controller.module?.area?.git && controller.module.area.git === session?.payload.git) return;
+    if (moduleData && controller.module?.area?.git && controller.module.area.git === session?.payload.git) {
+      setBuilding(false);
+      return;
+    }
     setBuilding(!!moduleData);
     setSceneError(null);
     sceneQueue.current = sceneQueue.current.then(async () => {
-      if (cancelled) return;
+      if (load.signal.aborted) return;
       if (!moduleData) {
         controller.ui3DRenderer.clearModuleObjects();
         controller.module = undefined;
         return;
       }
       if (session !== ModuleSession.current) return;
-      const built = await buildSceneModule(controller);
-      if (cancelled) return;
+      const built = await buildSceneModule(controller, load.signal);
+      if (load.signal.aborted) return;
       if (built) {
         const root = controller.module.ifo.RootNode;
         const entry = new Vector3(
@@ -389,12 +390,13 @@ export const SceneView: React.FC<{ active?: boolean }> = ({ active = true }) => 
         setSceneError("Could not load this module’s area into the scene.");
       }
     }).catch(error => {
+      if (load.signal.aborted) return;
       console.error("Forge could not load the scene", error);
-      if (!cancelled) setSceneError(String(error));
+      setSceneError(String(error));
     }).finally(() => {
-      if (!cancelled) setBuilding(false);
+      if (!load.signal.aborted) setBuilding(false);
     });
-    return () => { cancelled = true; };
+    return () => { load.abort(); };
   }, [moduleData, preview, controller]);
 
   const changeSnap = () => {

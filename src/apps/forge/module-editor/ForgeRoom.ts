@@ -1,3 +1,4 @@
+import type { SceneLoadCheckpoint } from "@/apps/forge/scene/sceneLoadCheckpoint";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { Vector3 } from "three";
 import { loadOverrideRoom } from "@/apps/forge/module/roomAssets";
@@ -70,19 +71,20 @@ export class ForgeRoom extends ForgeGameObject {
     }
   }
 
-  async load(refreshOverride = true){
+  async load(refreshOverride = true, checkpoint?: SceneLoadCheckpoint){
     if (refreshOverride) {
       const session = ModuleSession.current;
       this.geometryAssets = await loadOverrideRoom(this.roomName, undefined,
         session?.payload.git === this.area?.git ? session?.data.name : undefined);
     }
-    await this.loadModel(this.roomName);
+    await this.loadModel(this.roomName, checkpoint);
+    await checkpoint?.();
     await this.loadWalkmesh(this.roomName);
     this.context?.applyWalkmeshVisibility(this.container);
     this.updateBoundingBox();
   }
 
-  async loadModel(resRef = ''): Promise<KotOR.OdysseyModel3D | undefined> {
+  async loadModel(resRef = '', checkpoint?: SceneLoadCheckpoint): Promise<KotOR.OdysseyModel3D | undefined> {
     //Check if the room name is NULL
     if(KotOR.Utility.is2daNULL(this.roomName)){
       return this.model;
@@ -95,6 +97,7 @@ export class ForgeRoom extends ForgeGameObject {
       mdl ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdl, resRef),
       mdx ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdx, resRef)
     ) : await KotOR.MDLLoader.loader.load(this.roomName);
+    await checkpoint?.();
     const room: KotOR.OdysseyModel3D = await KotOR.OdysseyModel3D.FromMDL(roomFile, {
       context: this.context,
       castShadow: false,

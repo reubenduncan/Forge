@@ -1,3 +1,4 @@
+import type { SceneLoadCheckpoint } from "@/apps/forge/scene/sceneLoadCheckpoint";
 import type { ForgeArea } from "@/apps/forge/module-editor/ForgeArea";
 import * as KotOR from "@/apps/forge/KotOR";
 import type { UI3DRenderer } from "@/apps/forge/UI3DRenderer";
@@ -126,8 +127,8 @@ export class ForgeModule {
     this.ifo = ifo;
   }
 
-  async load(){
-    await this.area.load();
+  async load(checkpoint?: SceneLoadCheckpoint){
+    await this.area.load(checkpoint);
   }
 
   exportToIFO(){

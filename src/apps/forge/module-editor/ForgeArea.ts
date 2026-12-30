@@ -1,3 +1,4 @@
+import { createSceneLoadCheckpoint } from "@/apps/forge/scene/sceneLoadCheckpoint";
 import { ModuleSession } from "@/apps/forge/module/ModuleSession";
 import { findOverrideRoomAssets, loadOverrideRoom } from "@/apps/forge/module/roomAssets";
 import * as KotOR from "@/apps/forge/KotOR";
@@ -200,7 +201,7 @@ export class ForgeArea extends ForgeGameObject{
     this.context = context;
   }
 
-  async load(){
+  async load(checkpoint = createSceneLoadCheckpoint()){
     //BEGIN AREA LOAD
 
     if(this.are.RootNode.hasField('ObjectId'))
@@ -286,6 +287,7 @@ export class ForgeArea extends ForgeGameObject{
 
     //Rooms
     for(let i = 0; i < rooms.childStructs.length; i++ ){
+      await checkpoint();
       let strt = rooms.childStructs[i];
       const roomName = this.are.getFieldByLabel('RoomName', strt.getFields()).getValue().toLowerCase();
       const envAudio = this.are.getFieldByLabel('EnvAudio', strt.getFields()).getValue();
@@ -365,6 +367,7 @@ export class ForgeArea extends ForgeGameObject{
     // AudioEngine.GetAudioEngine().setAreaAudioProperties(this.audio);
 
     for (const instance of this.git.getFieldByLabel('List')?.childStructs ?? []) {
+      await checkpoint();
       if (['TemplateResRef', 'XPosition', 'YPosition', 'ZPosition'].every(field => instance.hasField(field))) {
         this.gitInstanceToForgeGameObject(instance, GroupType.ITEM);
       }
@@ -372,6 +375,7 @@ export class ForgeArea extends ForgeGameObject{
     //Cameras
     if(cameras){
       for(let i = 0; i < cameras.childStructs.length; i++){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(cameras.childStructs[i], GroupType.CAMERA);
       }
     }
@@ -387,6 +391,7 @@ export class ForgeArea extends ForgeGameObject{
     //Creatures
     if(creatures){
       for(let i = 0; i < creatures.childStructs.length; i++){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(creatures.childStructs[i], GroupType.CREATURE);
       }
     }
@@ -394,17 +399,20 @@ export class ForgeArea extends ForgeGameObject{
     //Triggers
     if(triggers){
       for(let i = 0; i < triggers.childStructs.length; i++){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(triggers.childStructs[i], GroupType.TRIGGER);
       }
     }
 
     for (const instance of encounters?.childStructs ?? []) {
+      await checkpoint();
       this.gitInstanceToForgeGameObject(instance, GroupType.ENCOUNTER);
     }
 
     //Doors
     if(doors){
       for(let i = 0; i < doors.childStructs.length; i++ ){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(doors.childStructs[i], GroupType.DOOR);
       }
     }
@@ -412,6 +420,7 @@ export class ForgeArea extends ForgeGameObject{
     //Placeables
     if(placeables){
       for(let i = 0; i < placeables.childStructs.length; i++ ){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(placeables.childStructs[i], GroupType.PLACEABLE);
       }
     }
@@ -419,6 +428,7 @@ export class ForgeArea extends ForgeGameObject{
     //Sounds
     if(sounds){
       for(let i = 0; i < sounds.childStructs.length; i++ ){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(sounds.childStructs[i], GroupType.SOUND);
       }
     }
@@ -426,6 +436,7 @@ export class ForgeArea extends ForgeGameObject{
     //Stores
     if(stores){
       for(let i = 0; i < stores.childStructs.length; i++ ){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(stores.childStructs[i], GroupType.STORE);
       }
     }
@@ -433,6 +444,7 @@ export class ForgeArea extends ForgeGameObject{
     //Waypoints
     if(waypoints){
       for(let i = 0; i < waypoints.childStructs.length; i++ ){
+        await checkpoint();
         this.gitInstanceToForgeGameObject(waypoints.childStructs[i], GroupType.WAYPOINT);
       }
     }
@@ -519,17 +531,19 @@ export class ForgeArea extends ForgeGameObject{
     // await this.loadScripts();
     // GameState.scene.fog = this.fog;
 
-    await this.loadRooms();
+    await this.loadRooms(checkpoint);
     try {
-      await this.loadCreatures();
+      await this.loadCreatures(checkpoint);
     } catch (e) {
       console.warn("ForgeArea.load: failed to load creatures", e);
     }
+    await checkpoint();
     try {
-      await this.loadObjects();
+      await this.loadObjects(checkpoint);
     } catch (e) {
       console.warn("ForgeArea.load: failed to load objects", e);
     }
+    await checkpoint();
     this.context.sceneGraphManager.rebuild();
   }
 
@@ -689,8 +703,9 @@ export class ForgeArea extends ForgeGameObject{
     }
   }
 
-  async loadCreatures(): Promise<void> {
+  async loadCreatures(checkpoint = createSceneLoadCheckpoint()): Promise<void> {
     for(let i = 0; i < this.creatures.length; i++){
+      await checkpoint();
       const creature = this.creatures[i];
       try {
         await creature.loadBlueprint();
@@ -708,7 +723,7 @@ export class ForgeArea extends ForgeGameObject{
    * then its model built; attachObject only added an empty container. Per-object
    * try/catch so one bad object can't abort the rest.
    */
-  async loadObjects(): Promise<void> {
+  async loadObjects(checkpoint = createSceneLoadCheckpoint()): Promise<void> {
     const groups: { array: ForgeGameObject[]; group: GroupType }[] = [
       { array: this.cameras, group: GroupType.CAMERA },
       { array: this.doors, group: GroupType.DOOR },
@@ -722,6 +737,7 @@ export class ForgeArea extends ForgeGameObject{
     ];
     for(const { array, group } of groups){
       for(let i = 0; i < array.length; i++){
+        await checkpoint();
         const object: any = array[i];
         try {
           if(typeof object.loadBlueprint === 'function'){
@@ -739,74 +755,55 @@ export class ForgeArea extends ForgeGameObject{
   /**
    * Load the area's rooms
    */
-  async loadRooms(): Promise<void> {
-    console.log('Loading Rooms');
+  async loadRooms(checkpoint = createSceneLoadCheckpoint()): Promise<void> {
     const overrides = await findOverrideRoomAssets();
     const session = ModuleSession.current;
     const projectModule = session?.payload.git === this.git ? session.data.name : undefined;
-    // this.walkEdges = [];
-    // this.walkFaces = [];
-    
-    // Overlap room asset reads while keeping renderer insertion in layout order.
+
+    // Overlap asset reads, but build Three.js models in layout order with a
+    // chance to paint and process input between expensive room builds.
     const batchSize = 4;
     for (let start = 0; start < this.rooms.length; start += batchSize) {
+      await checkpoint();
       const batch = this.rooms.slice(start, start + batchSize);
-      const loaded = await Promise.all(batch.map(async room => {
-        try {
-          room.geometryAssets = await loadOverrideRoom(room.roomName, overrides, projectModule);
-          await room.load(false);
-          return room.model instanceof KotOR.OdysseyModel3D;
-        } catch (error) {
-          console.warn(`ForgeArea.loadRooms: skipping room ${room.roomName}`, error);
-          return false;
-        }
-      }));
+      const assets = await Promise.allSettled(batch.map(room => loadOverrideRoom(room.roomName, overrides, projectModule)));
       for (const [index, room] of batch.entries()) {
-        if (!loaded[index]) continue;
-        room.model.name = room.roomName;
-        this.context.addObjectToGroup(room.container, GroupType.ROOMS);
+        await checkpoint();
+        try {
+          const result = assets[index];
+          if (result.status === "rejected") throw result.reason;
+          room.geometryAssets = result.value;
+          await room.load(false, checkpoint);
+          if (!(room.model instanceof KotOR.OdysseyModel3D)) continue;
+          room.model.name = room.roomName;
+          this.context.addObjectToGroup(room.container, GroupType.ROOMS);
+        } catch (error) {
+          await checkpoint();
+          console.warn(`ForgeArea.loadRooms: skipping room ${room.roomName}`, error);
+        }
       }
     }
 
-    // Invalidate cache after loading rooms (containers now have children)
     this.invalidateWalkmeshCache();
 
-    // Room linking is best-effort: a failure here must NOT abort the rest of the
-    // module load (creatures / placeables / etc. are loaded after rooms).
-    try {
-    for(let j = 0; j < this.rooms.length; j++){
-      this.rooms[j].linkRooms();
+    const byName = new Map<string, ForgeRoom>();
+    for (const room of this.rooms) {
+      if (!byName.has(room.roomName)) byName.set(room.roomName, room);
     }
-
-    //Room Linking Pass 2
-    for(let i = 0, iLen = this.rooms.length; i < iLen; i++ ){
-      let room1 = this.rooms[i];
-      //console.log(room1.linked_rooms);
-      //Look for all rooms that can see this room
-      for(let j = 0, jLen = this.rooms.length; j < jLen; j++){
-        let room2 = this.rooms[j];
-        //console.log(room2.linked_rooms);
-        if(room2 instanceof ForgeRoom){
-          const room1_room_links = this.visObject.getRoom(room1.roomName)?.rooms || [];
-          const room2_room_links = this.visObject.getRoom(room2.roomName)?.rooms || [];
-          const room2_links_to_room1 = room2_room_links.indexOf(room1.roomName) >= 0;
-          const room1_links_to_room2 = room1_room_links.indexOf(room2.roomName) >= 0;
-
-          const should_link = room2_links_to_room1 || room1_links_to_room2;
-          //console.log('room', room1.roomName, room2.roomName, should_link);
-          if(should_link && !room1.linkedRooms.has(room2.roomName)){
-            room1.linkedRooms.set(room2.roomName, room2);
-          }
-
-          if(should_link && !room2.linkedRooms.has(room1.roomName)){
-            room2.linkedRooms.set(room1.roomName, room1);
-          }
+    for (const room of this.rooms) {
+      await checkpoint();
+      try {
+        room.linkRooms();
+        // VIS records can name a neighbour in only one direction.
+        for (const name of this.visObject.getRoom(room.roomName)?.rooms ?? []) {
+          const neighbour = byName.get(name);
+          if (!neighbour) continue;
+          if (!room.linkedRooms.has(name)) room.linkedRooms.set(name, neighbour);
+          if (!neighbour.linkedRooms.has(room.roomName)) neighbour.linkedRooms.set(room.roomName, room);
         }
+      } catch (error) {
+        console.warn(`ForgeArea.loadRooms: could not link ${room.roomName}`, error);
       }
-      // this.walkmesh_rooms = [room1].concat(Array.from(room1.linkedRooms.values()));
-    }
-    } catch (e) {
-      console.warn('ForgeArea.loadRooms: room linking failed', e);
     }
   }
 

@@ -1,0 +1,42 @@
+name: Forge desktop packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            artifact: "*.AppImage"
+          - platform: macos
+            runner: macos-15
+            artifact: "*.dmg"
+          - platform: windows
+            runner: windows-latest
+            artifact: "*.exe"
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run electron:build:${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-${{ matrix.platform }}-${{ runner.arch }}
+          path: release/${{ matrix.artifact }}
+          if-no-files-found: error

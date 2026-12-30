@@ -5,17 +5,19 @@
   },
   "appId": "com.kotor.js",
   "files": [
-    "**/*",
-    "!**/*.ts",
-    "!*.map",
-    "!package.json",
-    "!package-lock.json",
-    {
-      "from": "../dist",
-      "filter": [
-        "**/*"
-      ]
-    }
+    "main.js",
+    "LICENSE.md",
+    "dist/electron/*.js",
+    "dist/KotOR.js",
+    "dist/three*.js",
+    "dist/assets/**/*",
+    "dist/webfonts/**/*",
+    "dist/launcher/**/*",
+    "dist/forge/**/*",
+    "dist/game/**/*",
+    "dist/debugger/**/*",
+    "!**/*.map",
+    "!**/*.hot-update.*"
   ],
   "win": {
     "icon": "dist/assets/icons/forge/icon.ico",
@@ -39,5 +41,9 @@
       "AppImage"
     ]
   },
-  "productName": "KotOR Forge"
+  "productName": "KotOR Forge",
+  "extraMetadata": {
+    "main": "main.js"
+  },
+  "artifactName": "KotOR-Forge-${version}-${os}-${arch}.${ext}"
 }

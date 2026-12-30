@@ -161,6 +161,21 @@ Notes:
 
 ---
 
+### Desktop packages
+
+Run `npm ci` with Node.js 24 or newer, then use the command for your host OS.
+
+| Host | Command | Output in `release/` |
+|---|---|---|
+| Linux | `npm run electron:build:linux` | AppImage |
+| macOS | `npm run electron:build:macos` | DMG |
+| Windows | `npm run electron:build:windows` | Portable EXE |
+
+`npm run electron:build` builds for the current host and architecture. The
+**Forge desktop packages** workflow builds on native GitHub Actions runners
+when dispatched manually or when a `v*` tag is pushed. Download the unsigned
+packages from the workflow run's artifacts.
+
 ### Other Commands
 
 | Command | What it does |

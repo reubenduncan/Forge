@@ -162,6 +162,13 @@ contextBridge.exposeInMainWorld(
     getGameDirectory: (key: string) => ipcRenderer.invoke('get-game-directory', key),
     locate_game_directory: (profile: any) => ipcRenderer.invoke('locate-game-directory', profile),
     launchForge: (project?: string, game?: "kotor" | "tsl") => ipcRenderer.invoke("forge-launch", project, game),
+    falConfigured: () => ipcRenderer.invoke("forge-fal-configured"),
+    saveFalKey: (key: string) => ipcRenderer.invoke("forge-fal-save-key", key),
+    elevenLabsConfigured: () => ipcRenderer.invoke("forge-elevenlabs-configured"),
+    saveElevenLabsKey: (key: string) => ipcRenderer.invoke("forge-elevenlabs-save-key", key),
+    listElevenLabsVoices: () => ipcRenderer.invoke("forge-elevenlabs-voices"),
+    generateElevenLabsSpeech: (speech: import("./elevenLabsApi").ElevenLabsSpeech) =>
+      ipcRenderer.invoke("forge-elevenlabs-speech", speech),
     getRecentForgeProjects: () => ipcRenderer.invoke("forge-recent-projects"),
     rememberForgeProject: (project: string) => ipcRenderer.invoke("forge-remember-project", project),
     openExternal: (src: string, options?: Electron.OpenExternalOptions) => shell.openExternal(src, options),

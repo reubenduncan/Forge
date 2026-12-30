@@ -1,3 +1,5 @@
+import { createApiKeyStore } from "./apiKeyStore";
+import { initElevenLabsIPC } from "./elevenLabs";
 import { app, BrowserWindow, dialog } from "electron";
 import { ApplicationWindow } from "./ApplicationWindow";
 import { LauncherWindow } from "./LauncherWindow";
@@ -156,6 +158,10 @@ export class WindowManager {
       });
     });
     
+    initElevenLabsIPC(ipcMain);
+    const falCredentials = createApiKeyStore("fal");
+    ipcMain.handle("forge-fal-configured", async () => !!(await falCredentials.get()));
+    ipcMain.handle("forge-fal-save-key", (_event, key: string) => falCredentials.save(key));
     ipcMain.handle("forge-recent-projects", () => listRecentProjects());
     ipcMain.handle("forge-remember-project", (_event, directory: string) => rememberRecentProject(directory));
     ipcMain.handle("forge-launch", async (_event, directory?: string, game?: "kotor" | "tsl") => {

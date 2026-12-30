@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { ApiKeyField } from "./ApiKeyField";
 import { FolderOpen, Loader2 } from "lucide-react";
 import {
   Dialog,
@@ -23,7 +24,15 @@ import {
   validateGameDirectory,
   applyGameVersion,
 } from "@/apps/forge/settings/gameSettings";
+import { saveElevenLabsKey, useElevenLabsConfigured } from "@/apps/forge/settings/elevenLabsSettings";
 import { isPreviewMode } from "@/apps/forge/fs/provider";
+
+let browserFalKey = "";
+
+function saveBrowserFalKey(value: string) {
+  browserFalKey = value.trim();
+  return { configured: !!browserFalKey, persistent: false };
+}
 
 export const SettingsDialog: React.FC = () => {
   const settingsOpen = useForgeStore((s) => s.settingsOpen);
@@ -35,6 +44,29 @@ export const SettingsDialog: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const preview = isPreviewMode();
+  const elevenLabs = useElevenLabsConfigured();
+  const [fal, setFal] = useState(!!browserFalKey);
+
+  useEffect(() => {
+    if (!settingsOpen || !window.electron?.falConfigured) return;
+    void window.electron.falConfigured().then(setFal).catch(() => {});
+  }, [settingsOpen]);
+
+  async function saveFalKey(value: string) {
+    if (window.electron && !window.electron.saveFalKey) {
+      throw new Error("Restart the Forge desktop app to load fal key storage.");
+    }
+    try {
+      const result = window.electron ? await window.electron.saveFalKey(value) : saveBrowserFalKey(value);
+      setFal(result.configured);
+      return result;
+    } catch (error) {
+      if (/No handler registered for .*forge-fal-save-key/.test(String(error))) {
+        throw new Error("Save your work and quit Forge and its launcher, then restart the desktop app to load fal key storage.");
+      }
+      throw error;
+    }
+  }
 
   const onChooseDirectory = async () => {
     setBusy(true);
@@ -72,7 +104,7 @@ export const SettingsDialog: React.FC = () => {
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Configure the game directory and version used by Forge.
+            Configure the game installation and voice generation.
           </DialogDescription>
         </DialogHeader>
 
@@ -121,6 +153,8 @@ export const SettingsDialog: React.FC = () => {
             </p>
           </div>
 
+          <ApiKeyField id="elevenlabs-key" label="ElevenLabs API Key" configured={elevenLabs} save={saveElevenLabsKey} />
+          <ApiKeyField id="fal-key" label="fal API Key" configured={fal} save={saveFalKey} />
           {status && (
             <p className="text-xs text-foreground/80">{status}</p>
           )}

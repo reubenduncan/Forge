@@ -12,6 +12,12 @@ declare module '*.html' {
 }
 
 interface ElectronContextBridge {
+  falConfigured: () => Promise<boolean>;
+  saveFalKey: (key: string) => Promise<{ configured: boolean; persistent: boolean }>;
+  elevenLabsConfigured: () => Promise<boolean>;
+  saveElevenLabsKey: (key: string) => Promise<{ configured: boolean; persistent: boolean }>;
+  listElevenLabsVoices: () => Promise<import("./electron/elevenLabsApi").ElevenLabsVoice[]>;
+  generateElevenLabsSpeech: (speech: import("./electron/elevenLabsApi").ElevenLabsSpeech) => Promise<Uint8Array>;
   openExternal: (url: string) => Promise<void>;
   openForgeRoomInBlender: (script: string, blendFile?: string) => Promise<void>;
   isMac: () => boolean;

@@ -6,7 +6,8 @@ import * as ContextMenu from "@radix-ui/react-context-menu";
 import { GripVertical } from "lucide-react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/apps/forge/ui/resizable";
 import { DialogueLipEditor } from "./DialogueLipEditor";
-import type { LipDraft } from "./dialogueLip";
+import { lipDraftKey, type LipDraft } from "./dialogueLip";
+import { GenerateVoiceButton } from "./GenerateVoiceButton";
 import * as KotOR from "@/KotOR";
 import { Button } from "@/apps/forge/ui/button";
 import { GFFFieldsView } from "@/apps/forge/components/Inspector/GFFFieldsView";
@@ -68,8 +69,8 @@ const nodeLabels = [
   ["Comment", "Comment", DT.CEXOSTRING], ["Quest", "Quest", DT.CEXOSTRING],
 ] as const;
 
-function TextProperty({ struct, field, label, type, changed }: {
-  struct: KotOR.GFFStruct; field: string; label: string; type: number; changed: () => void;
+function TextProperty({ struct, field, label, type, changed, action }: {
+  struct: KotOR.GFFStruct; field: string; label: string; type: number; changed: () => void; action?: React.ReactNode;
 }) {
   const value = String(struct.getFieldByLabel(field)?.getValue() ?? "");
   return <label className="grid gap-1">
@@ -87,6 +88,7 @@ function TextProperty({ struct, field, label, type, changed }: {
     {type === DT.RESREF && <ResRefPickerButton field={field} value={value} onSelect={resref => {
       setField(struct, field, type, resref); changed();
     }} />}
+    {action}
     </div>
   </label>;
 }
@@ -124,11 +126,16 @@ function NodeDetails({ root, selected, change, select, active, source, lipDrafts
   root: KotOR.GFFStruct; selected: SelectedNode; change: () => void; select: (value?: SelectedNode) => void; active: boolean; source: DialogueSource; lipDrafts: Map<string, LipDraft>;
 }) {
   const { node, kind, incoming } = selected;
+  const [voiceRevision, setVoiceRevision] = useState(0);
+  const projectPath = useForgeStore(state => state.projectPath);
   const tsl = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL;
   const fields = nodeLabels.filter(([field]) => field !== "Script2" || tsl || node.hasField(field));
   const index = nodes(root, kind).indexOf(node);
   const sound = String(node.getFieldByLabel("Sound")?.getValue() ?? "");
   const voice = sound || String(node.getFieldByLabel("VO_ResRef")?.getValue() ?? "");
+  const suffix = `_${kind === "entry" ? "e" : "r"}${index}`;
+  const suggestedRef = (source.name.replace(/\.dlg$/i, "").toLowerCase().replace(/[^a-z0-9_]/g, "_") || "voice")
+    .slice(0, 16 - suffix.length) + suffix;
   const linkFields = incoming?.link.getFields().filter(field => !["Index", "Active", "Active2"].includes(field.getLabel())) ?? [];
   return <div className="grid gap-3 p-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -152,7 +159,15 @@ function NodeDetails({ root, selected, change, select, active, source, lipDrafts
         }} />
     </label>
     <div className="grid gap-2 sm:grid-cols-2">
-      {fields.map(([field, label, type]) => <TextProperty key={field} struct={node} field={field} label={label} type={type} changed={change} />)}
+      {fields.map(([field, label, type]) => <TextProperty key={field} struct={node} field={field} label={label} type={type} changed={change}
+        action={field === "VO_ResRef" && active && <GenerateVoiceButton getText={() => nodeText(node)} resref={voice}
+          source={source} suggestedRef={suggestedRef} onGenerated={ref => {
+            setField(node, "VO_ResRef", DT.RESREF, ref);
+            if (node.getFieldByLabel("Sound")?.getValue()) setField(node, "Sound", DT.RESREF, ref);
+            lipDrafts.delete(lipDraftKey(projectPath, source, ref));
+            setVoiceRevision(revision => revision + 1);
+            change();
+          }} />} />)}
       {incoming && <>
         <TextProperty struct={incoming.link} field="Active" label="Condition Script" type={DT.RESREF} changed={change} />
         {(tsl || incoming.link.hasField("Active2")) &&
@@ -169,7 +184,7 @@ function NodeDetails({ root, selected, change, select, active, source, lipDrafts
       <summary className="cursor-pointer">Advanced Link Fields</summary>
       <GFFFieldsView struct={{ getFields: () => linkFields }} editing={{ changed: change }} />
     </details>}
-    {active && <DialogueLipEditor key={voice} resref={voice} source={source} drafts={lipDrafts} />}
+    {active && <DialogueLipEditor key={`${voice}:${voiceRevision}`} resref={voice} source={source} drafts={lipDrafts} />}
   </div>;
 }
 
@@ -242,7 +257,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
   const editable = !playMode && (!activeDoc?.source.session || activeDoc.source.session === session);
   const commit = (doc: OpenDialogue) => {
     doc.edited++;
-    setDocument({ ...doc });
+    setDocument(current => current?.source === doc.source ? { ...doc } : current);
     if (doc.source.resource && doc.source.session === ModuleSession.current) {
       const resref = doc.source.resource;
       const type = KotOR.ResourceTypes.dlg;

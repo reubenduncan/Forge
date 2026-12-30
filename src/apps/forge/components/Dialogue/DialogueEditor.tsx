@@ -5,7 +5,8 @@ import React, { useEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { GripVertical } from "lucide-react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/apps/forge/ui/resizable";
-import { DialogueVoicePreview } from "./DialogueVoicePreview";
+import { DialogueLipEditor } from "./DialogueLipEditor";
+import type { LipDraft } from "./dialogueLip";
 import * as KotOR from "@/KotOR";
 import { Button } from "@/apps/forge/ui/button";
 import { GFFFieldsView } from "@/apps/forge/components/Inspector/GFFFieldsView";
@@ -119,13 +120,15 @@ function confirmDelete(root: KotOR.GFFStruct, node: NodeRef, change: () => void)
   return true;
 }
 
-function NodeDetails({ root, selected, change, select, active }: {
-  root: KotOR.GFFStruct; selected: SelectedNode; change: () => void; select: (value?: SelectedNode) => void; active: boolean;
+function NodeDetails({ root, selected, change, select, active, source, lipDrafts }: {
+  root: KotOR.GFFStruct; selected: SelectedNode; change: () => void; select: (value?: SelectedNode) => void; active: boolean; source: DialogueSource; lipDrafts: Map<string, LipDraft>;
 }) {
   const { node, kind, incoming } = selected;
   const tsl = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL;
   const fields = nodeLabels.filter(([field]) => field !== "Script2" || tsl || node.hasField(field));
   const index = nodes(root, kind).indexOf(node);
+  const sound = String(node.getFieldByLabel("Sound")?.getValue() ?? "");
+  const voice = sound || String(node.getFieldByLabel("VO_ResRef")?.getValue() ?? "");
   const linkFields = incoming?.link.getFields().filter(field => !["Index", "Active", "Active2"].includes(field.getLabel())) ?? [];
   return <div className="grid gap-3 p-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -156,7 +159,6 @@ function NodeDetails({ root, selected, change, select, active }: {
           <TextProperty struct={incoming.link} field="Active2" label="Second Condition Script" type={DT.RESREF} changed={change} />}
       </>}
     </div>
-    <DialogueVoicePreview resref={String(node.getFieldByLabel("VO_ResRef")?.getValue() ?? "")} active={active} />
     <details>
       <summary className="cursor-pointer">Advanced Node Fields</summary>
       <GFFFieldsView struct={{ getFields: () => node.getFields().filter(field =>
@@ -167,6 +169,7 @@ function NodeDetails({ root, selected, change, select, active }: {
       <summary className="cursor-pointer">Advanced Link Fields</summary>
       <GFFFieldsView struct={{ getFields: () => linkFields }} editing={{ changed: change }} />
     </details>}
+    {active && <DialogueLipEditor key={voice} resref={voice} source={source} drafts={lipDrafts} />}
   </div>;
 }
 
@@ -175,6 +178,7 @@ interface OpenDialogue { source: DialogueSource; gff: KotOR.GFFObject; edited: n
 export function DialogueEditor({ source, open, active }: { source?: DialogueSource; open: (source: DialogueSource) => void; active: boolean }) {
   const [document, setDocument] = useState<OpenDialogue>();
   const documents = useRef(new Map<string, OpenDialogue>());
+  const lipDrafts = useRef(new Map<string, LipDraft>());
   const fileInput = useRef<HTMLInputElement>(null);
   const textInput = useRef<HTMLInputElement>(null);
   const activeSource = useRef(source);
@@ -225,7 +229,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if ([...documents.current.values()].some(doc => !doc.source.resource && doc.edited !== doc.saved)) {
+      if (lipDrafts.current.size || [...documents.current.values()].some(doc => !doc.source.resource && doc.edited !== doc.saved)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -513,7 +517,7 @@ export function DialogueEditor({ source, open, active }: { source?: DialogueSour
         <ResizablePanel id="dialogue-node" defaultSize={56} minSize={18}>
           <div className="h-full overflow-auto">
             {selected ? <NodeDetails key={selected.incoming?.link.uuid ?? selected.node.uuid} root={root} selected={selected}
-              change={change} select={select} active={active} /> : <p className="p-3 text-xs text-muted-foreground">Select a node to edit it.</p>}
+              change={change} select={select} active={active} source={activeDoc!.source} lipDrafts={lipDrafts.current} /> : <p className="p-3 text-xs text-muted-foreground">Select a node to edit it.</p>}
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>

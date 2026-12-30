@@ -122,6 +122,7 @@
     "tailwind-merge": "^3.6.0",
     "three": "^0.149.0",
     "ts-jest": "^29.4.6",
+    "wavesurfer.js": "^7.12.12",
     "yaml": "2.8.2",
     "zustand": "^5.0.14"
   }

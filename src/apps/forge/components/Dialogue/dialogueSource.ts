@@ -17,6 +17,7 @@ export interface DialogueSource {
   name: string;
   session?: ModuleSession | null;
   resource?: string;
+  gameModule?: string;
   read: () => Promise<Uint8Array>;
 }
 
@@ -61,6 +62,7 @@ export function selectedDialogue(selection: ForgeSelection): DialogueSource | un
   return {
     id: current ? `module-dlg:${data.resRef.toLowerCase()}` : selection.id, name: data.name,
     session: current ? session : undefined, resource: current ? data.resRef.toLowerCase() : undefined,
+    gameModule: /(?:^|[\\/])([a-z0-9_]+?)(?:_s|_dlg)?\.(?:mod|rim|erf)$/i.exec(data.archivePath ?? "")?.[1].toLowerCase(),
     read: () => readSelectedResource(data),
   };
 }

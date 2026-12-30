@@ -65,6 +65,7 @@ module.exports = (name, color) => ({
       patterns: [
         { from: "src/assets/forge", to: "" },
         { from: "src/assets/icons/forge/icon.ico", to: "favicon.ico" },
+        { from: "node_modules/wavesurfer.js/LICENSE", to: "licenses/wavesurfer.txt" },
       ],
     }),
     ...(isProd ? [new MiniCssExtractPlugin({

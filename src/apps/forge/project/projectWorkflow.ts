@@ -1,3 +1,4 @@
+import { validNativeResref } from "@/apps/forge/module/moduleResource";
 import { showToast } from "@/apps/common/notifications/toast";
 import { compileNssSource } from "@/apps/forge/helpers/ForgeNWScriptCompile";
 import { buildProjectFiles } from "./projectBuild";
@@ -462,7 +463,7 @@ async function assetDestination(project: ProjectSession, asset: ModuleResource, 
 
 export async function saveGlobalAsset(resref: string, type: number, buffer: Uint8Array, folder?: string) {
   const project = requireProject();
-  if (!validResref(resref)) throw new Error("Invalid global asset ResRef.");
+  if (!validNativeResref(resref)) throw new Error("Invalid global asset ResRef.");
   resref = resref.toLowerCase();
   const key = resourceKey(resref, type);
   const previous = pendingGlobalWrites.get(project);
@@ -492,7 +493,7 @@ export async function saveGlobalAsset(resref: string, type: number, buffer: Uint
 export async function saveProjectAsset(resref: string, type: number, buffer: Uint8Array, module?: string, folder?: string) {
   if (!module) return saveGlobalAsset(resref, type, buffer, folder);
   const project = requireProject();
-  if (!validResref(resref)) throw new Error("Invalid asset ResRef.");
+  if (!validNativeResref(resref)) throw new Error("Invalid asset ResRef.");
   resref = resref.toLowerCase();
   const previous = pendingGlobalWrites.get(project);
   const write = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {

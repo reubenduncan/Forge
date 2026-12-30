@@ -106,22 +106,20 @@ export class AudioLoader {
     throw new Error(`LoadStreamSound: could not read "${resRef}.wav" from streamsounds / streamwaves / streamvoice / Override`);
   }
 
-  static async LoadStreamWave (resRef: string) {
-    const snd = ResourceLoader.getResource(ResourceTypes['wav'], resRef);
-    if(!!snd){
-      try{
-        const buffer = await GameFileSystem.readFile(snd.file);
-        const af = new AudioFile(buffer);
-        const data = await af.getPlayableByteStream();
-        return data;
-      }catch(e){
-        console.log(`AudioLoader.LoadStreamWave : read`);
-        console.error(e);
-        throw e;
-      }
-    }else{
-      throw new Error(`LoadSteamWave: failed to locate playable resource`);
+  static async LoadStreamWave(resRef: string) {
+    const ref = resRef.toLowerCase();
+    for (const type of [ResourceTypes.wav, ResourceTypes.mp3]) {
+      const bytes = await ResourceLoader.loadResource(type, ref).catch((): undefined => undefined);
+      if (bytes?.length) return new AudioFile(bytes).getPlayableByteStream();
     }
+    const indexed = ResourceLoader.getResource(ResourceTypes.wav, ref);
+    if (indexed) {
+      const bytes = await GameFileSystem.readFile(indexed.file);
+      return new AudioFile(bytes).getPlayableByteStream();
+    }
+    const loose = await AudioLoader.loadWavFromGamePaths(ref);
+    if (loose?.length) return loose;
+    throw new Error(`Could not locate voice-over "${ref}".`);
   }
 
   static async LoadMusic (resRef?: string){
